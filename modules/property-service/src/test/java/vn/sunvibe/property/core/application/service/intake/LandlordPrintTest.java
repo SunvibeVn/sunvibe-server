@@ -106,10 +106,19 @@ class LandlordPrintTest {
         records.add(LandlordView.class);
         records.add(LandlordView.Managed.class);
         records.addAll(List.of(PaperCheckContext.class, PaperCheckContext.Signals.class, PaperCheckContext.Refusal.class));
+        records.addAll(List.of(PaperCheckContext.Recheck.class, PaperCheckContext.Papers.class, PaperCheckContext.Paper.class,
+                PaperCheckContext.PhoneNotes.class, PaperCheckContext.PhoneNote.class));
 
         for (Class<?> type : records) {
             assertPrintsNothingPrivate(type);
         }
+    }
+
+    @Test
+    void contextBuilder_print_hidesTheLandlord() {
+        String printed = PaperCheckContext.builder().storedName(MARK + "name").storedPhone(MARK + "phone").toString();
+
+        assertFalse(printed.contains(MARK), printed);
     }
 
     private static void assertPrintsNothingPrivate(Class<?> type, String... alsoPrinted) throws Exception {

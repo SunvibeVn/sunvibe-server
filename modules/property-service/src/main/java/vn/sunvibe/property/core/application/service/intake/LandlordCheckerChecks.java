@@ -10,6 +10,7 @@ import vn.sunvibe.property.core.application.usecase.intake.IntakeActor;
 import vn.sunvibe.property.core.domain.model.intake.CaseOutcome;
 import vn.sunvibe.property.core.domain.model.intake.DuplicateCase;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
+import vn.sunvibe.property.core.domain.model.intake.OwnerCheckState;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.intake.PaperEvidence;
 import vn.sunvibe.property.core.domain.model.party.LandlordParty;
@@ -18,6 +19,7 @@ import vn.sunvibe.property.core.domain.policy.intake.CaseOwnerAnswerPolicy;
 import vn.sunvibe.property.core.domain.policy.intake.OwnerCheckerPolicy;
 import vn.sunvibe.property.core.domain.policy.party.LandlordCheckerPolicy;
 import vn.sunvibe.property.core.domain.policy.party.LandlordCheckerPolicy.EvidenceFacts;
+import vn.sunvibe.property.core.domain.policy.party.LandlordCheckerPolicy.RecordFacts;
 import vn.sunvibe.property.core.domain.repository.DuplicateCaseDomainRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryReadRepository;
@@ -35,8 +37,8 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
- * Whether somebody is independent enough to check evidence on paper (property-create paper-owner spec 5.1, 5.2). It runs in its
- * caller's transaction, and decides on what the rows hold there.
+ * Whether somebody is independent enough to check evidence on paper, or a landlord's contact (property-create paper-owner spec
+ * 5.1, 5.2). It runs in its caller's transaction, and decides on what the rows hold there.
  */
 @Component
 @RequiredArgsConstructor
@@ -58,7 +60,7 @@ class LandlordCheckerChecks {
             return false;
         }
         OwnerCheckerPolicy.Work worked = work.of(lead);
-        Set<String> visitors = visitorsOrNull(lead.leadId());
+        Set<String> visitors = visitorsOrNull(intakes.findByLeadId(lead.leadId()));
         if (proofOrNull == null || !proofOrNull.isPaper()) {
             return !LandlordCheckerPolicy.excluded(actor.userId(),
                     new EvidenceFacts(worked, visitors, Set.of(), null, true, null, null));
@@ -66,6 +68,39 @@ class LandlordCheckerChecks {
         LandlordParty party = parties.findById(LandlordPartyId.of(proofOrNull.owner().id())).orElseThrow();
         return !LandlordCheckerPolicy.excluded(actor.userId(), new EvidenceFacts(worked, visitors, recorders(proofOrNull),
                 party.getCreatedByUserId(), party.getCheckedAt() != null, party.getNameByUserId(), party.getPhoneByUserId()));
+    }
+
+    /** Whether they may let the own phone of this lead count again: nobody who released the landlord's phone since it was dropped. */
+    boolean mayRestoreLeadPhone(IntakeActor actor, LandlordParty party, String leadId) {
+        return mayCheckRecord(actor, party, leadId)
+                && !parties.dropActorsByLead(party.getId()).getOrDefault(leadId, Set.of()).contains(actor.userId());
+    }
+
+    /** Whether they may check this landlord's contact from this lead. */
+    boolean mayCheckRecord(IntakeActor actor, LandlordParty party, String leadId) {
+        return actor.checkerRole() && !LandlordCheckerPolicy.excluded(actor.userId(), recordFacts(party, leadId));
+    }
+
+    /**
+     * Who had a part in this landlord's record, from every lead that spoke for it. They are read as sets, so the statements hardly
+     * grow with the leads. A lead or a survey that has no answer is one whose people nobody knows.
+     */
+    RecordFacts recordFacts(LandlordParty party, String leadId) {
+        List<OwnerProof> ofRecord = proofs.findByPartyId(party.getId().getValue());
+        Set<String> leadIds = Stream.concat(Stream.of(leadId), ofRecord.stream()
+                .filter(proof -> proof.getOwnerCheck() == OwnerCheckState.DONE)
+                .map(proof -> proof.getBinding().leadId())).collect(Collectors.toSet());
+        Map<String, IntakeLead> facts = leads.systemFacts(leadIds);
+        Optional<List<OwnerCheckerPolicy.Work>> works = work.ofEach(facts.values());
+        Set<String> visitors = facts.keySet().containsAll(leadIds) && works.isPresent()
+                ? visitorsOrNull(intakes.findByLeadIds(leadIds)) : null;
+        Set<String> waiting = ofRecord.stream().filter(OwnerProof::waitsForCheck)
+                .map(proof -> proof.evidenceOrNull().recordedByUserId()).collect(Collectors.toSet());
+        Set<String> typers = Stream.of(party.getNameByUserId(), party.getPhoneByUserId(), party.getPendingNameByUserId(),
+                party.getPendingPhoneByUserId()).filter(Objects::nonNull).collect(Collectors.toSet());
+        Set<String> sinceTheMark = party.getRecheckSince() == null ? Set.of()
+                : parties.contactActorsSince(party.getId(), party.getRecheckSince());
+        return new RecordFacts(works.orElse(List.of()), visitors, waiting, party.getCreatedByUserId(), typers, sinceTheMark);
     }
 
     /**
@@ -133,22 +168,23 @@ class LandlordCheckerChecks {
                 .orElseThrow(() -> new IllegalStateException("A case names a row that does not exist."));
     }
 
-    /** Who made or recorded each survey that an intake of the lead stood on; null when one of them has no answer. */
-    private Set<String> visitorsOrNull(String leadId) {
-        Set<String> revisions = intakes.findByLeadId(leadId).stream().map(InventoryIntake::getSourceChecklistId)
+    /** Who made or recorded each survey that one of these intakes stood on; null when one of them has no answer. */
+    private Set<String> visitorsOrNull(List<InventoryIntake> rows) {
+        Set<String> revisions = rows.stream().map(InventoryIntake::getSourceChecklistId)
                 .filter(Objects::nonNull).collect(Collectors.toSet());
         if (revisions.isEmpty()) {
             return Set.of();
         }
-        Map<String, SourceVisitorFacts> visits = surveys.visitors(revisions);
+        SetRead<String, SourceVisitorFacts> visits = new SetRead<>(ids -> surveys.visitors(Set.copyOf(ids)));
+        revisions.forEach(visits::name);
         Set<String> visitors = new HashSet<>();
         for (String revision : revisions) {
-            SourceVisitorFacts visit = visits.get(revision);
-            if (visit == null) {
+            Optional<SourceVisitorFacts> visit = visits.find(revision);
+            if (visit.isEmpty()) {
                 return null;
             }
-            visitors.add(visit.performedBy());
-            visitors.add(visit.recordedBy());
+            visitors.add(visit.get().performedBy());
+            visitors.add(visit.get().recordedBy());
         }
         return visitors;
     }

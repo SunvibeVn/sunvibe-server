@@ -171,6 +171,7 @@ class IntakeContractTest {
 	@Test
 	void leadPhoneReason_sameAsTheEnum() throws IOException {
 		assertEquals(names(LeadPhoneReason.values()), values(schema("PaperCheckContext").path("leadPhoneReason")));
+		assertEquals(names(LeadPhoneReason.values()), values(schema("PaperCheckRecheck").path("leadPhoneReason")));
 	}
 
 	/** What each operation of the check can answer beside 200, by status. */
@@ -216,6 +217,26 @@ class IntakeContractTest {
 		assertCodes(cancel, "400", "VALIDATION_FAILED");
 		assertCodes(cancel, "403", "CASE_NOT_ALLOWED");
 		assertCodes(cancel, "409", "CONCURRENT_MODIFICATION");
+		JsonNode correct = paths.path(LANDLORD + "-evidence/corrections").path("post").path("responses");
+		assertCodes(correct, "400", "VALIDATION_FAILED");
+		assertCodes(correct, "409", "INTAKE_STATE", "INTAKE_GATE_FAILED", "CONCURRENT_MODIFICATION", "LANDLORD_RECHECK_PENDING");
+		JsonNode change = paths.path(LANDLORD + "/contact").path("put").path("responses");
+		assertCodes(change, "400", "VALIDATION_FAILED", "LANDLORD_CONTACT_NOT_ACCEPTED", "LANDLORD_UNCHANGED");
+		assertCodes(change, "409", "CONCURRENT_MODIFICATION", "AFFECTED_PROPERTIES_CHANGED", "LANDLORD_NUMBER_TAKEN",
+				"LANDLORD_DEAD_END");
+		assertCodes(change, "429", "LANDLORD_EVIDENCE_LIMIT");
+		JsonNode release = paths.path(LANDLORD + "/phone-release").path("post").path("responses");
+		assertCodes(release, "400", "VALIDATION_FAILED", "LANDLORD_UNCHANGED");
+		assertCodes(release, "409", "CONCURRENT_MODIFICATION", "AFFECTED_PROPERTIES_CHANGED", "LANDLORD_DEAD_END");
+		assertCodes(release, "429", "LANDLORD_EVIDENCE_LIMIT");
+		JsonNode restoration = paths.path(LANDLORD + "/lead-phone-restoration").path("post").path("responses");
+		assertCodes(restoration, "400", "VALIDATION_FAILED");
+		assertCodes(restoration, "403", "OWNER_CHECK_NOT_ALLOWED");
+		assertCodes(restoration, "409", "CONCURRENT_MODIFICATION", "LANDLORD_RECHECK_STATE");
+		JsonNode recheck = paths.path(LANDLORD + "/contact-check").path("post").path("responses");
+		assertCodes(recheck, "400", "VALIDATION_FAILED", "PAPER_CHECK_INCOMPLETE", "LANDLORD_CONTACT_NOT_ACCEPTED");
+		assertCodes(recheck, "403", "OWNER_CHECK_NOT_ALLOWED");
+		assertCodes(recheck, "409", "CONCURRENT_MODIFICATION", "LANDLORD_RECHECK_STATE");
 		for (JsonNode account : List.of(paths.path(intake + "/owner-confirmation").path("post"),
 				paths.path(intake + "/owner-check-context").path("get"), paths.path(intake + "/owner-check/start").path("post"),
 				paths.path(intake + "/owner-check/refusal").path("post"))) {
@@ -238,8 +259,9 @@ class IntakeContractTest {
 				schema("LandlordWithdrawalsView").path("withdrawals"))) {
 			assertTrue(sometimes.path("anyOf").toString().contains("{\"type\":\"null\"}"), sometimes.toString());
 		}
-		assertEquals("#/components/schemas/PaperCheckReturn",
-				schema("PaperCheckContext").path("returnAfterWithdrawal").path("$ref").asString());
+		JsonNode returned = schema("PaperCheckContext").path("returnAfterWithdrawal").path("anyOf");
+		assertEquals("#/components/schemas/PaperCheckReturn", returned.path(0).path("$ref").asString());
+		assertEquals("null", returned.path(1).path("type").asString(), "who only rechecks a contact reads nothing of the check");
 		assertEquals("boolean", schema("IntakeBlockView").path("takesEvidence").path("type").asString());
 	}
 
@@ -340,7 +362,7 @@ class IntakeContractTest {
 				assertTrue(refusal.contains("MALFORMED_REQUEST"), operation.getKey() + " " + path.getKey() + ": " + refusal);
 			}
 		}
-		assertEquals(22, bodies);
+		assertEquals(27, bodies);
 	}
 
 	/** An example of a person is the invented number, or none. */

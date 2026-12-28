@@ -64,6 +64,14 @@ UNION ALL SELECT 'deleted_staff_accounts_with_a_role', count(*)::text, '0, see C
 UNION ALL SELECT 'landlord_phone_held_and_pending', count(*)::text, 'STOP unless 0'
     FROM landlord_parties held
     JOIN landlord_parties waiting ON waiting.pending_phone = held.phone AND waiting.id <> held.id
-    WHERE held.discarded_at IS NULL AND waiting.discarded_at IS NULL;
+    WHERE held.discarded_at IS NULL AND waiting.discarded_at IS NULL
+-- What the server never writes and a constraint may refuse: counted here, because adding it fails on such a row
+UNION ALL SELECT 'forgotten_with_a_value', count(*)::text, 'STOP unless 0'
+    FROM landlord_parties
+    WHERE forgotten_at IS NOT NULL AND num_nonnulls(full_name, phone, pending_name, pending_phone) > 0
+UNION ALL SELECT 'corrected_not_voided', count(*)::text, 'STOP unless 0'
+    FROM inventory_owner_proofs WHERE corrected_at IS NOT NULL AND voided_at IS NULL
+UNION ALL SELECT 'typed_value_alone', count(*)::text, 'STOP unless 0'
+    FROM inventory_owner_proofs WHERE num_nonnulls(name_on_document, typed_phone) = 1;
 
 ROLLBACK;

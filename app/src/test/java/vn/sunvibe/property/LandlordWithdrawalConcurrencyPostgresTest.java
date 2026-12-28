@@ -27,8 +27,9 @@ import vn.sunvibe.survey.PassedRevisionFixture.Passed;
 import vn.sunvibe.survey.SurveyApiTestSupport;
 
 /**
- * What a landlord takes back against each command it can meet (property-create paper-owner spec 6.1, 6.3). Another connection
- * holds the row both commands need; they queue behind it in a known order, so each race has one outcome. Needs Docker.
+ * What a landlord takes back, and what a manager corrects, which stops a home the same way, against each command it can meet
+ * (property-create paper-owner spec 6.1, 6.3). Another connection holds the row both commands need; they queue behind it in a
+ * known order, so each race has one outcome. Needs Docker.
  */
 class LandlordWithdrawalConcurrencyPostgresTest extends LandlordApiTestBase {
 
@@ -114,6 +115,18 @@ class LandlordWithdrawalConcurrencyPostgresTest extends LandlordApiTestBase {
 	private Callable<Result> restoring(String leadId) throws Exception {
 		Map<String, Object> body = Map.of("expectedVersion", versionOf(sale, leadId));
 		return () -> api.post(sale, base(leadId) + "/restoration", body);
+	}
+
+	/** The accepted evidence of this lead, corrected by a manager who read it now. */
+	private Callable<Result> correcting(String leadId) throws Exception {
+		Map<String, Object> body = correction(leadId);
+		return () -> correct(admin, leadId, body);
+	}
+
+	/** By somebody who has read the block once more after the next change of it. */
+	private Callable<Result> correctingAfterOneChange(String leadId) throws Exception {
+		Map<String, Object> body = correction(leadId);
+		return () -> correct(admin, leadId, with(body, "expectedVersion", (Long) body.get("expectedVersion") + 1));
 	}
 
 	private String waiting(String text) throws Exception {
@@ -321,6 +334,101 @@ class LandlordWithdrawalConcurrencyPostgresTest extends LandlordApiTestBase {
 			readyToLink(second, home);
 
 			Outcome outcome = race(recordHeld(partyOf(first.leadId())), stopFirst, withdrawing(sale, first.leadId()),
+					completing(second.leadId()));
+
+			SurveyApiTestSupport.ok(outcome.stop());
+			if (stopFirst) {
+				assertRefused(409, NO_GOOD_EVIDENCE, outcome.other());
+				assertNull(intakeRow(second.leadId()).get("result_property_id"));
+			} else {
+				SurveyApiTestSupport.ok(outcome.other());
+				assertEquals(home, intakeRow(second.leadId()).get("result_property_id"));
+			}
+			assertFalse(usable(second.leadId()));
+		}
+	}
+
+	// ==================== a correction ====================
+
+	/** Corrected evidence is over, so a completion behind it finds none that was checked. */
+	@Test
+	void correction_vsCompletion_bothOrders() throws Exception {
+		String corrected = ready("Race Correction Completion", recordPhone());
+		Object ended = proofInForce(corrected);
+		int before = homes();
+		Answers correctedFirst = inOrder(leadHeld(corrected), correcting(corrected), completing(corrected));
+		SurveyApiTestSupport.ok(correctedFirst.first());
+		assertRefused(409, NO_GOOD_EVIDENCE, correctedFirst.second());
+		assertEquals(before, homes());
+		assertNotNull(proofRow(ended).get("corrected_at"));
+		assertPaperState("CHECK_REQUIRED", corrected);
+
+		String completed = ready("Race Correction Completion Too", recordPhone());
+		Object named = proofInForce(completed);
+		Answers completedFirst = inOrder(leadHeld(completed), completing(completed), correctingAfterOneChange(completed));
+		SurveyApiTestSupport.ok(completedFirst.first());
+		SurveyApiTestSupport.ok(completedFirst.second());
+		assertEquals("COMPLETED", intakeRow(completed).get("status"));
+		assertEquals(named, intakeRow(completed).get("proof_id"));
+		assertNotNull(proofRow(named).get("corrected_at"));
+		assertEquals(List.of("UNVERIFIED"), List.copyOf(ownersOf(partyOf(completed)).values()));
+		assertFalse(usable(completed));
+	}
+
+	@Test
+	void correction_vsAcceptOnAnotherLead_bothOrders() throws Exception {
+		for (boolean stopFirst : List.of(true, false)) {
+			TwoLeads home = backOnTheSecond("Race Correction Accept " + stopFirst);
+			String back = home.second().leadId();
+
+			Outcome outcome = race(recordHeld(home.party()), stopFirst, correcting(home.first().leadId()), accepting(manager, back));
+
+			SurveyApiTestSupport.ok(outcome.stop());
+			if (stopFirst) {
+				assertRefused(400, "PAPER_CHECK_INCOMPLETE", outcome.other());
+				assertEquals("REQUIRED", evidenceInForce(back).get("owner_check"));
+			} else {
+				SurveyApiTestSupport.ok(outcome.other());
+				assertRefused(409, NO_GOOD_EVIDENCE, sendRestoration(back));
+			}
+			assertFalse(usable(back));
+		}
+	}
+
+	@Test
+	void correction_vsRestorationOnAnotherLead_bothOrders() throws Exception {
+		for (boolean stopFirst : List.of(true, false)) {
+			TwoLeads home = backOnTheSecond("Race Correction Restoration " + stopFirst);
+			String back = home.second().leadId();
+			acceptedRightNow(manager, back);
+			Object named = intakeRow(back).get("proof_id");
+
+			Outcome outcome = race(recordHeld(home.party()), stopFirst, correcting(home.first().leadId()), restoring(back));
+
+			SurveyApiTestSupport.ok(outcome.stop());
+			if (stopFirst) {
+				assertRefused(409, NO_GOOD_EVIDENCE, outcome.other());
+				assertEquals(named, intakeRow(back).get("proof_id"));
+			} else {
+				SurveyApiTestSupport.ok(outcome.other());
+				assertEquals(proofInForce(back), intakeRow(back).get("proof_id"));
+			}
+			assertEquals(Map.of(home.home(), "UNVERIFIED"), ownersOf(home.party()));
+			assertFalse(usable(back));
+		}
+	}
+
+	@Test
+	void correction_vsLinkOnAnotherLead_bothOrders() throws Exception {
+		for (boolean stopFirst : List.of(true, false)) {
+			String phone = recordPhone();
+			Passed first = house(unique("Race Correction Link " + stopFirst));
+			String home = completedOnPaper(first, NAME, phone).path("propertyId").asString();
+			Passed second = house(streetOf(home));
+			acceptedEvidence(second, NAME, phone);
+			readyToLink(second, home);
+
+			Outcome outcome = race(recordHeld(partyOf(first.leadId())), stopFirst, correcting(first.leadId()),
 					completing(second.leadId()));
 
 			SurveyApiTestSupport.ok(outcome.stop());
@@ -690,6 +798,18 @@ class LandlordWithdrawalConcurrencyPostgresTest extends LandlordApiTestBase {
 		SurveyApiTestSupport.ok(behindASelection(between, () -> cancelPaper(manager, between.first(), body), output));
 
 		assertNotNull(proofRow(proof).get("cancelled_at"));
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void correction_vsSelection_twoLeadsOneLandlord_noDeadlock(CapturedOutput output) throws Exception {
+		CaseBetween between = caseBetween("Race Case Correction");
+		Object proof = proofInForce(between.first());
+
+		SurveyApiTestSupport.ok(behindASelection(between, correcting(between.first()), output));
+
+		assertNotNull(proofRow(proof).get("corrected_at"));
+		assertPaperState("CHECK_REQUIRED", between.first());
 	}
 
 	/** The completion reads the case again once it has it, finds it closed and goes on. */

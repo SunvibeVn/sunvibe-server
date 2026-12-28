@@ -20,6 +20,8 @@ import vn.sunvibe.property.core.domain.repository.LandlordPartyDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 
 import java.time.Instant;
+import java.util.Comparator;
+import java.util.List;
 
 /**
  * Use Case Implementation - what the assignee and a manager read about the landlord (property-create paper-owner spec 5.3).
@@ -37,6 +39,8 @@ public class LandlordReadService implements LandlordReadUseCase {
     private final IntakeEvaluator evaluator;
     private final PaperOwnerAssembler paperOwners;
     private final LandlordStopAssembler stops;
+    private final LandlordRecordChecks records;
+    private final LandlordDeadEndChecks deadEnds;
     private final OwnerProofDomainRepository proofs;
     private final LandlordPartyDomainRepository parties;
     private final IntakeTrailDomainRepository trail;
@@ -47,16 +51,30 @@ public class LandlordReadService implements LandlordReadUseCase {
         IntakeLead lead = leads.findVisible(leadId, actor.viewer())
                 .orElseThrow(() -> new IntakeRefusedException(IntakeError.NOT_FOUND));
         Instant now = IntakeCommandSupport.now();
-        IntakeState state = evaluator.readToShow(lead, now);
+        return shown(evaluator.readToShow(lead, now), actor, proofIdOrNull, now);
+    }
+
+    /**
+     * What a command about the landlord answers, in its transaction and after its writes: what {@link #read} would, for the
+     * same caller and with the same row of the log.
+     */
+    public LandlordView answer(IntakeLead lead, IntakeActor actor, String proofIdOrNull, Instant now) {
+        return shown(evaluator.read(lead, now), actor, proofIdOrNull, now);
+    }
+
+    private LandlordView shown(IntakeState state, IntakeActor actor, String proofIdOrNull, Instant now) {
+        IntakeLead lead = state.lead();
+        String leadId = lead.leadId();
         OwnerProof ofRow = paperOwners.latest(state);
         PaperOwnerState paperState = paperOwners.state(state, ofRow);
         OwnerProof latest = proofs.latestPaperOnLead(leadId).orElse(null);
         String refusalReason = ofRow == null ? null : PaperOwnerAssembler.refusalReason(paperState, ofRow.evidenceOrNull());
-        OwnerProof accepted = readsAsAssignee(lead, latest, actor) ? null
-                : paperOwners.acceptance(leadId, proofIdOrNull).orElse(null);
+        boolean asAssignee = readsAsAssignee(lead, latest, actor);
+        List<OwnerProof> ofLead = asAssignee ? List.of() : proofs.findByLeadId(leadId);
+        OwnerProof accepted = asAssignee ? null : PaperOwnerAssembler.acceptance(ofLead, proofIdOrNull).orElse(null);
         if (accepted != null) {
             trail.recordLandlordAccess(actor.userId(), leadId, accepted.getIntakeId(), accepted.owner().id(), READ, now);
-            return managed(leadId, paperState, refusalReason, accepted, now);
+            return managed(leadId, paperState, refusalReason, accepted, ofLead, actor, now);
         }
         OwnerProof shown = ofRow != null ? ofRow : latest;
         String currentRow = state.currentOrNull() == null ? null : state.currentOrNull().getId();
@@ -78,21 +96,39 @@ public class LandlordReadService implements LandlordReadUseCase {
     }
 
     /** The assignee now, and whoever recorded the latest evidence, also with a manager role: what they may learn is spec 5.3. */
-    private static boolean readsAsAssignee(IntakeLead lead, OwnerProof latestOrNull, IntakeActor actor) {
+    private boolean readsAsAssignee(IntakeLead lead, OwnerProof latestOrNull, IntakeActor actor) {
         return !actor.manager() || actor.userId().equals(lead.assigneeOrNull())
-                || latestOrNull != null && actor.userId().equals(latestOrNull.evidenceOrNull().recordedByUserId());
+                || latestOrNull != null && actor.userId().equals(lastRecorderOrNull(lead.leadId(), latestOrNull));
+    }
+
+    /** What a manager typed over accepted evidence was not recorded for the lead, so it is passed over (PL-18). */
+    private String lastRecorderOrNull(String leadId, OwnerProof latest) {
+        OwnerProof recorded = !records.correction(latest) ? latest
+                : proofs.findByLeadId(leadId).stream().filter(proof -> proof.isPaper() && !records.correction(proof))
+                        .max(Comparator.comparing((OwnerProof proof) -> proof.evidenceOrNull().recordedAt())
+                                .thenComparing(OwnerProof::getId)).orElse(null);
+        return recorded == null ? null : recorded.evidenceOrNull().recordedByUserId();
     }
 
     /** The state stays that of the lead's block, whichever acceptance is shown. */
     private LandlordView managed(String leadId, PaperOwnerState paperState, String refusalReason, OwnerProof accepted,
-                                 Instant now) {
+                                 List<OwnerProof> ofLead, IntakeActor actor, Instant now) {
         PaperEvidence evidence = accepted.evidenceOrNull();
         LandlordParty party = partyOf(accepted);
+        // Neither command is for a SALE_LEADER
+        LandlordDeadEndChecks.Left left = actor.checkerRole() ? deadEnds.afterEach(party, leadId, actor.userId())
+                : new LandlordDeadEndChecks.Left(null, null);
         return new LandlordView(paperState.name(), refusalReason, party.getFullName(), party.getPhone(),
                 evidence.documentType().name(), evidence.documentDate(), evidence.fileReference(),
                 new LandlordView.Managed(accepted.getId(), party.getVersion(), party.getState().name(), party.getRecheckSince(),
                         party.getPendingName(), party.getPendingPhone(), stops.affectedProperties(party.getId(), now),
-                        stops.stops(party.getId()), stops.withdrawals(leadId)));
+                        stops.stops(party.getId()), stops.withdrawals(leadId), leftOrNull(left.change()),
+                        leftOrNull(left.releaseOrNull()), PaperOwnerAssembler.acceptancesOfOthers(ofLead, accepted).stream()
+                                .map(proof -> new LandlordView.OtherRecord(proof.getId())).toList()));
+    }
+
+    private static LandlordView.CheckLeft leftOrNull(LandlordDeadEndChecks.DeadEnd leftOrNull) {
+        return leftOrNull == null ? null : new LandlordView.CheckLeft(leftOrNull.checkersLeft(), leftOrNull.leadNumbersLeft());
     }
 
     private LandlordParty partyOf(OwnerProof proof) {

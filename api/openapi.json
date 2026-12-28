@@ -11947,6 +11947,125 @@
         "tags" : [ "Inventory intake" ]
       }
     },
+    "/api/v1/staff/owner-leads/{leadId}/inventory-intake/landlord-evidence/corrections" : {
+      "post" : {
+        "operationId" : "correctLandlordEvidence",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "leadId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/LandlordCorrectionRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/IntakeBlockView"
+                }
+              }
+            },
+            "description" : "The block; the new evidence waits for its check"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED with its fields, or MALFORMED_REQUEST. A phone is no field of it"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Caller is no SALES_MANAGER or ADMIN"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "The lead or its evidence does not exist or is not visible, or the intake is off"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "INTAKE_STATE when the current intake has no accepted evidence in force, INTAKE_GATE_FAILED, CONCURRENT_MODIFICATION, or LANDLORD_RECHECK_PENDING while the landlord has no phone"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "summary" : "Correct accepted evidence of the same landlord; the home of the lead's result stops until somebody else has checked the new evidence and the assignee has restored",
+        "tags" : [ "Inventory intake" ]
+      }
+    },
     "/api/v1/staff/owner-leads/{leadId}/inventory-intake/landlord-withdrawals" : {
       "get" : {
         "operationId" : "readWithdrawals",
@@ -12149,6 +12268,502 @@
           "bearerAuth" : [ ]
         } ],
         "summary" : "Record that the landlord withdrew the home of this lead, or stopped all of their homes; it is stored while the intake or the paper path is off, and as often as it is said",
+        "tags" : [ "Inventory intake" ]
+      }
+    },
+    "/api/v1/staff/owner-leads/{leadId}/inventory-intake/landlord/contact" : {
+      "put" : {
+        "operationId" : "changeContact",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "leadId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/LandlordContactRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/IntakeLandlord"
+                }
+              }
+            },
+            "description" : "What the read of the landlord answers this caller, after the change"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED with its fields, MALFORMED_REQUEST, LANDLORD_UNCHANGED, or LANDLORD_CONTACT_NOT_ACCEPTED on phone"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Caller is no SALES_MANAGER or ADMIN"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "The lead does not exist or is not visible, it has no such accepted evidence, or the intake is off"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CONCURRENT_MODIFICATION; AFFECTED_PROPERTIES_CHANGED: another number of homes would pause; LANDLORD_NUMBER_TAKEN, with the entries phone and holder.USED or holder.UNUSED when the holder is known; or LANDLORD_DEAD_END, with the entries checkersLeft and leadNumbersLeft for whichever is 0, until deadEndConfirmed is true"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "LANDLORD_EVIDENCE_LIMIT: too many attempts by this caller"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; no contact was stored, but the attempt may count for the limit; send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "summary" : "Change the name or phone of a landlord whose evidence was accepted; the new value waits, and every home of the landlord pauses, until somebody else has checked the contact. Also on a closed lead",
+        "tags" : [ "Inventory intake" ]
+      }
+    },
+    "/api/v1/staff/owner-leads/{leadId}/inventory-intake/landlord/contact-check" : {
+      "post" : {
+        "operationId" : "checkContact",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "leadId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/LandlordContactCheckRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/IntakeLandlord"
+                }
+              }
+            },
+            "description" : "What the read of the landlord answers this caller, after the check"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED with its fields, also for a field that the outcome needs or does not take; MALFORMED_REQUEST; PAPER_CHECK_INCOMPLETE with the fields that keep the check from being enough; or LANDLORD_CONTACT_NOT_ACCEPTED: the phone that would be in use is a staff phone"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Caller is no SALES_MANAGER or ADMIN, or OWNER_CHECK_NOT_ALLOWED: they had a part in the landlord's record"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "The lead does not exist or is not visible, it has no such accepted evidence, or the intake is off"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "LANDLORD_RECHECK_STATE: the contact waits for no check, no new value waits, or the landlord would have no phone; LANDLORD_NUMBER_TAKEN on phone: another landlord has the new number all the same; or CONCURRENT_MODIFICATION"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored; send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "summary" : "Say that the landlord was reached after the contact changed, and which contact is right; every home whose evidence still stands goes on, and nothing has to be restored. Or keep only that staff sent this lead. For a checker who had no part in the landlord's record",
+        "tags" : [ "Inventory intake" ]
+      }
+    },
+    "/api/v1/staff/owner-leads/{leadId}/inventory-intake/landlord/lead-phone-restoration" : {
+      "post" : {
+        "operationId" : "restoreLeadPhone",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "leadId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/LandlordLeadPhoneRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/IntakeLandlord"
+                }
+              }
+            },
+            "description" : "What the read of the landlord answers this caller"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED with its fields, or MALFORMED_REQUEST"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Caller is no SALES_MANAGER or ADMIN, or OWNER_CHECK_NOT_ALLOWED: they had a part in the landlord's record or released its phone"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "The lead does not exist or is not visible, it has no such evidence on paper, or the intake is off"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "LANDLORD_RECHECK_STATE: no release of this landlord's phone took the number of the lead away, or it counts again already; or CONCURRENT_MODIFICATION"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored; send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "summary" : "Let the own phone of this lead count as an independent number again, after a release of the landlord's phone had taken it away. For a checker who had no part in the landlord's record and did not release the phone; the contact goes on waiting for its check",
+        "tags" : [ "Inventory intake" ]
+      }
+    },
+    "/api/v1/staff/owner-leads/{leadId}/inventory-intake/landlord/phone-release" : {
+      "post" : {
+        "operationId" : "releasePhone",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "leadId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/LandlordPhoneReleaseRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/IntakeLandlord"
+                }
+              }
+            },
+            "description" : "What the read of the landlord answers this caller, after the release"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED with its fields, MALFORMED_REQUEST, or LANDLORD_UNCHANGED: the landlord has no phone"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Caller is no SALES_MANAGER or ADMIN"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "The lead does not exist or is not visible, it has no such accepted evidence, or the intake is off"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CONCURRENT_MODIFICATION; AFFECTED_PROPERTIES_CHANGED: another number of homes would pause; or LANDLORD_DEAD_END, with the entries checkersLeft and leadNumbersLeft for whichever is 0, until deadEndConfirmed is true"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "LANDLORD_EVIDENCE_LIMIT: too many attempts by this caller"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; the phone was not released, but the attempt may count for the limit; send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "summary" : "Give up the phone of a landlord whose evidence was accepted, so that another landlord can have it; every home of the landlord pauses until somebody else has checked a new contact. Also on a closed lead",
         "tags" : [ "Inventory intake" ]
       }
     },
@@ -27094,6 +27709,173 @@
           }
         }
       },
+      "LandlordCheckLeft" : {
+        "type" : "object",
+        "description" : "When one of the two is 0, the command wants deadEndConfirmed",
+        "properties" : {
+          "checkersLeft" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "Managers who would have no part in the landlord's record"
+          },
+          "leadNumbersLeft" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "Leads whose own phone could be called as an independent number"
+          }
+        }
+      },
+      "LandlordContactCheckRequest" : {
+        "type" : "object",
+        "properties" : {
+          "basis" : {
+            "type" : "string",
+            "description" : "What was heard, at most 2000 characters and without an identity number",
+            "maxLength" : 4000,
+            "minLength" : 0
+          },
+          "contactedAt" : {
+            "type" : [ "string", "null" ],
+            "format" : "date-time",
+            "description" : "When they spoke: after the last change of the contact, now at the latest. Needed, but for STAFF_SENT_LEAD"
+          },
+          "landlordVersion" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "The version of the landlord's record as the caller read it"
+          },
+          "leadSentBy" : {
+            "type" : [ "string", "null" ],
+            "description" : "Who sent the lead, as the landlord said. Needed, but for STAFF_SENT_LEAD",
+            "enum" : [ "LANDLORD", "OTHER_NOT_STAFF", "STAFF", null ]
+          },
+          "method" : {
+            "type" : [ "string", "null" ],
+            "description" : "Needed, but for STAFF_SENT_LEAD",
+            "enum" : [ "CALL", "IN_PERSON", null ]
+          },
+          "nameMatchesPaper" : {
+            "type" : [ "boolean", "null" ],
+            "description" : "The name that is in use after this check is the one on the paper of every home; must be true. Needed, but for STAFF_SENT_LEAD"
+          },
+          "numbersUsed" : {
+            "type" : [ "array", "null" ],
+            "description" : "The numbers called; absent for a check in person. LANDLORD_PHONE is the phone that is in use after this check",
+            "items" : {
+              "type" : "string",
+              "enum" : [ "LEAD_PHONE", "LANDLORD_PHONE", "ORIGINAL_DOCUMENT_PHONE" ]
+            },
+            "maxItems" : 3,
+            "minItems" : 0
+          },
+          "outcome" : {
+            "type" : "string",
+            "description" : "NEW_CONTACT: what waits is right and is used from now on. CHECKED_CONTACT: the contact in use is right and what waits is dropped. STAFF_SENT_LEAD: no check, only that staff sent this lead; of the other fields it takes proofId, landlordVersion and basis alone",
+            "enum" : [ "NEW_CONTACT", "CHECKED_CONTACT", "STAFF_SENT_LEAD" ]
+          },
+          "proofId" : {
+            "type" : "string",
+            "description" : "Accepted evidence of this lead that names the landlord",
+            "maxLength" : 26,
+            "minLength" : 1,
+            "pattern" : "[0-9A-Za-z-]*"
+          },
+          "questionVersion" : {
+            "type" : [ "string", "null" ],
+            "description" : "The version of the questions that were asked. Needed, but for STAFF_SENT_LEAD",
+            "example" : "landlord-check-2027-01",
+            "maxLength" : 40,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "basis", "landlordVersion", "outcome", "proofId" ]
+      },
+      "LandlordContactRequest" : {
+        "type" : "object",
+        "properties" : {
+          "affectedProperties" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "The number of homes that pause, as it was read",
+            "minimum" : 0
+          },
+          "deadEndConfirmed" : {
+            "type" : "boolean",
+            "description" : "The caller was shown that nobody, or no lead's number, would be left for the check, and goes on"
+          },
+          "fullName" : {
+            "type" : [ "string", "null" ],
+            "description" : "2 to 100 characters without a digit. The stored name takes a waiting one back; null leaves the name, and one that waits, as they are",
+            "maxLength" : 4000,
+            "minLength" : 0
+          },
+          "landlordVersion" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "The version of the landlord's record as the caller read it"
+          },
+          "phone" : {
+            "type" : [ "string", "null" ],
+            "description" : "A Vietnamese phone number of 10 digits. The stored phone takes a waiting one back; null leaves the phone, and one that waits, as they are",
+            "example" : "+84900000000",
+            "maxLength" : 4000,
+            "minLength" : 0
+          },
+          "proofId" : {
+            "type" : "string",
+            "description" : "Accepted evidence of this lead that names the landlord",
+            "maxLength" : 26,
+            "minLength" : 1,
+            "pattern" : "[0-9A-Za-z-]*"
+          }
+        },
+        "required" : [ "affectedProperties", "deadEndConfirmed", "landlordVersion", "proofId" ]
+      },
+      "LandlordCorrectionRequest" : {
+        "type" : "object",
+        "properties" : {
+          "documentDate" : {
+            "type" : "string",
+            "format" : "date",
+            "description" : "The date on the document, today at the latest"
+          },
+          "documentType" : {
+            "type" : "string",
+            "enum" : [ "TITLE_CERTIFICATE", "SALE_CONTRACT", "AUTHORIZATION" ]
+          },
+          "expectedVersion" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "The version of the block"
+          },
+          "fileReference" : {
+            "type" : "string",
+            "description" : "The code of the paper file: HS, the year and five digits",
+            "example" : "HS-2026-00012",
+            "maxLength" : 4000,
+            "minLength" : 0
+          },
+          "fullName" : {
+            "type" : "string",
+            "description" : "The landlord's name as on the paper, 2 to 100 characters without a digit",
+            "maxLength" : 4000,
+            "minLength" : 0
+          },
+          "landlordVersion" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "The version of the landlord's record as the caller read it"
+          },
+          "proofId" : {
+            "type" : "string",
+            "description" : "The accepted evidence that is corrected",
+            "maxLength" : 26,
+            "minLength" : 1,
+            "pattern" : "[0-9A-Za-z-]*"
+          }
+        },
+        "required" : [ "documentDate", "documentType", "expectedVersion", "fileReference", "fullName", "landlordVersion", "proofId" ]
+      },
       "LandlordEvidenceRequest" : {
         "type" : "object",
         "properties" : {
@@ -27134,6 +27916,30 @@
         },
         "required" : [ "documentDate", "documentType", "fileReference", "fullName", "phone" ]
       },
+      "LandlordLeadPhoneRequest" : {
+        "type" : "object",
+        "properties" : {
+          "basis" : {
+            "type" : "string",
+            "description" : "Why the number is the lead's own after all, at most 2000 characters and without an identity number",
+            "maxLength" : 4000,
+            "minLength" : 0
+          },
+          "landlordVersion" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "The version of the landlord's record as the caller read it"
+          },
+          "proofId" : {
+            "type" : "string",
+            "description" : "Evidence on paper of this lead that names the landlord, accepted or not",
+            "maxLength" : 26,
+            "minLength" : 1,
+            "pattern" : "[0-9A-Za-z-]*"
+          }
+        },
+        "required" : [ "basis", "landlordVersion", "proofId" ]
+      },
       "LandlordManaged" : {
         "type" : "object",
         "properties" : {
@@ -27142,9 +27948,24 @@
             "format" : "int32",
             "description" : "How many homes of the landlord there are; a command about all of them sends it back"
           },
+          "change" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/LandlordCheckLeft"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "After a change of the name or phone; null for a SALE_LEADER, who changes neither"
+          },
           "landlordVersion" : {
             "type" : "integer",
             "format" : "int64"
+          },
+          "otherLandlords" : {
+            "type" : "array",
+            "description" : "The other landlords that this lead spoke for, the last accepted first; empty for a lead with one",
+            "items" : {
+              "$ref" : "#/components/schemas/LandlordOtherRecord"
+            }
           },
           "pendingName" : {
             "type" : [ "string", "null" ]
@@ -27164,6 +27985,14 @@
             "type" : "string",
             "enum" : [ "ACTIVE", "STOPPED" ]
           },
+          "release" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/LandlordCheckLeft"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "After a release of the phone; null for a SALE_LEADER, and when the landlord has no phone"
+          },
           "stops" : {
             "$ref" : "#/components/schemas/LandlordStopEntries",
             "description" : "When the landlord stopped everything, on whatever lead it was recorded"
@@ -27173,6 +28002,48 @@
             "description" : "The withdrawals that staff recorded on this lead"
           }
         }
+      },
+      "LandlordOtherRecord" : {
+        "type" : "object",
+        "properties" : {
+          "proofId" : {
+            "type" : "string"
+          }
+        }
+      },
+      "LandlordPhoneReleaseRequest" : {
+        "type" : "object",
+        "properties" : {
+          "affectedProperties" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "The number of homes that pause, as it was read",
+            "minimum" : 0
+          },
+          "basis" : {
+            "type" : "string",
+            "description" : "Why the number is not the landlord's any more, at most 2000 characters and without an identity number",
+            "maxLength" : 4000,
+            "minLength" : 0
+          },
+          "deadEndConfirmed" : {
+            "type" : "boolean",
+            "description" : "The caller was shown that nobody, or no lead's number, would be left for the check, and goes on"
+          },
+          "landlordVersion" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "The version of the landlord's record as the caller read it"
+          },
+          "proofId" : {
+            "type" : "string",
+            "description" : "Accepted evidence of this lead that names the landlord",
+            "maxLength" : 26,
+            "minLength" : 1,
+            "pattern" : "[0-9A-Za-z-]*"
+          }
+        },
+        "required" : [ "affectedProperties", "basis", "deadEndConfirmed", "landlordVersion", "proofId" ]
       },
       "LandlordStopEntries" : {
         "type" : "object",
@@ -31019,15 +31890,19 @@
           "accountWithdrawnAt" : {
             "type" : [ "string", "null" ],
             "format" : "date-time",
-            "description" : "When an account last withdrew its own confirmation on this lead"
+            "description" : "When an account last withdrew its own confirmation on this lead. Null when recheckOnly, whether or not one did"
           },
           "boundByAnswer" : {
-            "type" : "boolean",
-            "description" : "True: a manager said that the lead's landlord is the person of this record, so a typed number that differs does not hold the acceptance; a call has to reach the stored phone"
+            "type" : [ "boolean", "null" ],
+            "description" : "True: a manager said that the lead's landlord is the person of this record, so a typed number that differs does not hold the acceptance; a call has to reach the stored phone. Null when recheckOnly"
+          },
+          "correction" : {
+            "type" : [ "boolean", "null" ],
+            "description" : "True: a manager typed this evidence over an accepted one. Nobody typed a phone for it, so phoneDiffers does not hold the acceptance; it waits for the recheck when the contact changed. Null when recheckOnly"
           },
           "countingRefusalUsed" : {
-            "type" : "boolean",
-            "description" : "A hint: this caller has used their one counting refusal on this lead"
+            "type" : [ "boolean", "null" ],
+            "description" : "A hint: this caller has used their one counting refusal on this lead. Null when recheckOnly"
           },
           "documentDate" : {
             "type" : "string",
@@ -31040,17 +31915,18 @@
           "earliestContactAfter" : {
             "type" : [ "string", "null" ],
             "format" : "date-time",
-            "description" : "A call or a meeting counts only when it came after this time, the last stop of the lead's home, of the lead or of everything the landlord has; null when nothing ever stopped"
+            "description" : "A call or a meeting counts only when it came after this time, the last stop of the lead's home, of the lead or of everything the landlord has; null when nothing ever stopped, and when recheckOnly: the time in recheck counts then"
           },
           "fileReference" : {
             "type" : "string"
           },
           "gateReady" : {
-            "type" : "boolean"
+            "type" : [ "boolean", "null" ],
+            "description" : "Null when recheckOnly"
           },
           "landlordStoppedBefore" : {
-            "type" : "boolean",
-            "description" : "True: the landlord has stopped everything at least once"
+            "type" : [ "boolean", "null" ],
+            "description" : "True: the landlord has stopped everything at least once. Null when recheckOnly"
           },
           "landlordVersion" : {
             "type" : "integer",
@@ -31059,23 +31935,24 @@
           "latestStopOnAnyHome" : {
             "type" : [ "string", "null" ],
             "format" : "date-time",
-            "description" : "The last stop on any home of the landlord, for a lead without a result: linked to such a home, it needs a call or a meeting after that stop too. Null with a result or without such a stop"
+            "description" : "The last stop on any home of the landlord, for a lead without a result: linked to such a home, it needs a call or a meeting after that stop too. Null with a result or without such a stop, and when recheckOnly"
           },
           "leadPhoneReason" : {
             "type" : [ "string", "null" ],
-            "description" : "Only when the lead's phone never counts",
-            "enum" : [ "NO_ANSWER", "STAFF_PHONE", "STAFF_SENT_LEAD", "DROPPED", null ]
+            "description" : "Only when the lead's phone never counts. NO_EARLIER_EVIDENCE is said in recheck alone",
+            "enum" : [ "NO_ANSWER", "STAFF_PHONE", "STAFF_SENT_LEAD", "DROPPED", "NO_EARLIER_EVIDENCE", null ]
           },
           "leadPhoneUsable" : {
-            "type" : "boolean",
-            "description" : "The lead's phone may serve as the independent number when the landlord sent the lead"
+            "type" : [ "boolean", "null" ],
+            "description" : "The lead's phone may serve as the independent number when the landlord sent the lead. Null when recheckOnly: the one in recheck counts then"
           },
           "nameAfterCheck" : {
             "type" : [ "string", "null" ],
-            "description" : "The name to compare with the paper: the stored one of a record in use, else the typed one"
+            "description" : "The name to compare with the paper: the stored one of a record in use, else the typed one. Null when recheckOnly"
           },
           "nameDiffers" : {
-            "type" : "boolean"
+            "type" : [ "boolean", "null" ],
+            "description" : "Null when recheckOnly"
           },
           "onCurrentIntake" : {
             "type" : "boolean",
@@ -31094,8 +31971,21 @@
           "pendingPhone" : {
             "type" : [ "string", "null" ]
           },
+          "pendingPhoneNotAccepted" : {
+            "type" : "boolean",
+            "description" : "A hint: a recheck would refuse the phone that waits; false when none waits"
+          },
           "phoneDiffers" : {
-            "type" : "boolean"
+            "type" : [ "boolean", "null" ],
+            "description" : "Null when recheckOnly"
+          },
+          "phoneReleases" : {
+            "$ref" : "#/components/schemas/PaperCheckPhoneNotes",
+            "description" : "When the landlord's record gave up its phone, on whatever lead"
+          },
+          "phoneRestorations" : {
+            "$ref" : "#/components/schemas/PaperCheckPhoneNotes",
+            "description" : "When the own phone of a lead was let count again for this landlord"
           },
           "proofId" : {
             "type" : "string"
@@ -31104,38 +31994,61 @@
             "type" : "string",
             "description" : "The version of the questions to ask; an acceptance sends it back"
           },
+          "recheck" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/PaperCheckRecheck"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "What a check of the landlord's contact needs; null while the contact waits for none"
+          },
           "recheckDue" : {
             "type" : "boolean",
             "description" : "True: the landlord's contact waits for a check of its own, which comes first"
           },
-          "recordInUse" : {
+          "recheckOnly" : {
             "type" : "boolean",
-            "description" : "True: the landlord's record was accepted before, so its name stands and is not taken from the paper"
+            "description" : "True: this caller may not check the evidence, only the landlord's contact, and every field that says so is null. Before the contact changed, and for evidence that waits, they get no answer"
+          },
+          "recordInUse" : {
+            "type" : [ "boolean", "null" ],
+            "description" : "True: the landlord's record was accepted before, so its name stands and is not taken from the paper. Null when recheckOnly"
           },
           "recordedAt" : {
-            "type" : "string",
-            "format" : "date-time"
+            "type" : [ "string", "null" ],
+            "format" : "date-time",
+            "description" : "Null when recheckOnly"
           },
           "refusals" : {
-            "type" : "array",
+            "type" : [ "array", "null" ],
+            "description" : "The earlier refusals on this lead. Null when recheckOnly, whether or not there are any",
             "items" : {
               "$ref" : "#/components/schemas/PaperCheckRefusal"
             }
           },
           "returnAfterWithdrawal" : {
-            "$ref" : "#/components/schemas/PaperCheckReturn",
-            "description" : "The stopped homes that an acceptance has to speak of"
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/PaperCheckReturn"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "The stopped homes that an acceptance has to speak of. Null when recheckOnly"
           },
           "sameAsLeadPhone" : {
             "type" : "boolean",
             "description" : "The landlord's stored phone is the lead's phone"
           },
           "signals" : {
-            "$ref" : "#/components/schemas/PaperCheckSignals"
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/PaperCheckSignals"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "Null when recheckOnly"
           },
           "stopped" : {
-            "type" : "boolean",
-            "description" : "True: the landlord stopped everything after this evidence was recorded, so it can only be refused or cancelled, and the landlord's paper is recorded again"
+            "type" : [ "boolean", "null" ],
+            "description" : "True: the landlord stopped everything after this evidence was recorded, so it can only be refused or cancelled, and the landlord's paper is recorded again. Null when recheckOnly"
           },
           "storedName" : {
             "type" : [ "string", "null" ]
@@ -31146,23 +32059,27 @@
           },
           "storedPhoneNotAccepted" : {
             "type" : "boolean",
-            "description" : "A hint: an acceptance would refuse the landlord's stored phone"
+            "description" : "A hint: an acceptance would refuse the landlord's stored phone, and so would a recheck that keeps it"
           },
           "typedName" : {
             "type" : [ "string", "null" ],
-            "description" : "Null once it is no longer kept"
+            "description" : "Null once it is no longer kept, and when recheckOnly"
           },
           "typedPhone" : {
             "type" : [ "string", "null" ],
-            "description" : "Null once it is no longer kept"
+            "description" : "Null once it is no longer kept, and when recheckOnly"
           },
           "version" : {
             "type" : "integer",
             "format" : "int64"
           },
           "withdrawals" : {
-            "$ref" : "#/components/schemas/LandlordStopEntries",
-            "description" : "The withdrawals that staff recorded on this lead"
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/LandlordStopEntries"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "The withdrawals that staff recorded on this lead. Null when recheckOnly"
           }
         }
       },
@@ -31178,6 +32095,111 @@
           },
           "proofId" : {
             "type" : "string"
+          },
+          "sameRecord" : {
+            "type" : "boolean",
+            "description" : "True: it is of the same landlord as the evidence that is shown"
+          }
+        }
+      },
+      "PaperCheckPaper" : {
+        "type" : "object",
+        "properties" : {
+          "documentDate" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "documentType" : {
+            "type" : "string",
+            "enum" : [ "TITLE_CERTIFICATE", "SALE_CONTRACT", "AUTHORIZATION" ]
+          },
+          "fileReference" : {
+            "type" : "string"
+          }
+        }
+      },
+      "PaperCheckPapers" : {
+        "type" : "object",
+        "properties" : {
+          "newest" : {
+            "type" : "array",
+            "description" : "The latest 250 of them, the last accepted first",
+            "items" : {
+              "$ref" : "#/components/schemas/PaperCheckPaper"
+            }
+          },
+          "total" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "How many there are"
+          }
+        }
+      },
+      "PaperCheckPhoneNote" : {
+        "type" : "object",
+        "properties" : {
+          "basis" : {
+            "type" : "string"
+          },
+          "ofThisLead" : {
+            "type" : "boolean",
+            "description" : "True: it was recorded on this lead"
+          },
+          "recordedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
+      "PaperCheckPhoneNotes" : {
+        "type" : "object",
+        "properties" : {
+          "newest" : {
+            "type" : "array",
+            "description" : "The latest 50 of them, the latest first",
+            "items" : {
+              "$ref" : "#/components/schemas/PaperCheckPhoneNote"
+            }
+          },
+          "total" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "How many there are"
+          }
+        }
+      },
+      "PaperCheckRecheck" : {
+        "type" : "object",
+        "properties" : {
+          "earliestContactAfter" : {
+            "type" : [ "string", "null" ],
+            "format" : "date-time",
+            "description" : "A call or a meeting counts only when it came after this time: the last stop, or the last change of the contact"
+          },
+          "evidences" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/PaperCheckPapers"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "The papers that a new name is compared with; null when no name waits"
+          },
+          "leadPhoneReason" : {
+            "type" : [ "string", "null" ],
+            "description" : "Only when the lead's phone never counts for this check",
+            "enum" : [ "NO_ANSWER", "STAFF_PHONE", "STAFF_SENT_LEAD", "DROPPED", "NO_EARLIER_EVIDENCE", null ]
+          },
+          "leadPhoneUsable" : {
+            "type" : "boolean",
+            "description" : "The lead's phone may serve as the independent number of this check when the landlord sent the lead"
+          },
+          "mayRecheck" : {
+            "type" : "boolean",
+            "description" : "This caller had no part in the landlord's record, so they may send the check"
+          },
+          "newPhoneSameAsLeadPhone" : {
+            "type" : [ "boolean", "null" ],
+            "description" : "The phone that waits is the lead's phone; null when no phone waits"
           }
         }
       },

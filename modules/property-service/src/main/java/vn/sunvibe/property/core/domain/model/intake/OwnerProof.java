@@ -256,11 +256,26 @@ public final class OwnerProof {
      * fact, and evidence that was over before keeps the time it ended.
      */
     public void cancelAcceptance(String userId, String basis, Instant now) {
-        if (!isPaper() || !accepted()) {
-            throw new IllegalStateException("Only accepted evidence on paper is cancelled.");
-        }
+        requireAcceptedEvidence("Only accepted evidence on paper is cancelled.");
         evidence = evidence.cancelled(userId, basis, now);
         voidNow(now);
+    }
+
+    /**
+     * A corrected copy takes the place of accepted evidence (property-create paper-owner spec 4.4, 4.6): it is over, and its
+     * check stays a fact. Evidence that was over before keeps the time it ended, and that of a withdrawal; a later correction
+     * moves the time of the correction, because it ends what was checked since.
+     */
+    public void corrected(Instant now) {
+        requireAcceptedEvidence("Only accepted evidence on paper is corrected.");
+        evidence = evidence.corrected(now);
+        voidNow(now);
+    }
+
+    private void requireAcceptedEvidence(String message) {
+        if (!isPaper() || !accepted()) {
+            throw new IllegalStateException(message);
+        }
     }
 
     private void checkedBy(String checkerUserId, String basis, Instant now) {

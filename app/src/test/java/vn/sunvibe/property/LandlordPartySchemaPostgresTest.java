@@ -80,6 +80,11 @@ class LandlordPartySchemaPostgresTest {
 			"add party to inventory access logs",
 			"index inventory access logs landlord lead",
 			"index inventory access logs landlord user");
+	/** The rules about the end of a record and of a proof, a later deploy: no other file comes between these three. */
+	private static final List<String> END_FILES = List.of(
+			"add landlord parties forgotten check",
+			"add inventory owner proofs end checks",
+			"validate landlord end checks");
 
 	// The columns the server of before these files writes: constants, because its entities change with a later slice.
 	private static final List<String> OLD_PROOF_COLUMNS = List.of("id", "intake_id", "request_id", "lead_id",
@@ -100,6 +105,10 @@ class LandlordPartySchemaPostgresTest {
 			"document_date", "file_reference", "name_on_document", "typed_phone", "recorded_by_user_id", "recorded_at",
 			"check_method", "numbers_used", "lead_sent_by", "refusal_reason", "corrected_at", "cancelled_at",
 			"cancelled_by_user_id", "cancel_basis", "typed_cleared_at");
+	private static final List<String> PARTY_COLUMNS = List.of("id", "full_name", "phone", "state", "stops",
+			"checked_at", "recheck_since", "pending_name", "pending_phone", "created_by_user_id", "name_by_user_id",
+			"phone_by_user_id", "pending_name_by_user_id", "pending_phone_by_user_id", "discarded_at", "forgotten_at",
+			"version", "created_at", "updated_at");
 	private static final List<String> HISTORY_TYPES = List.of("CREATED", "NAME_OR_PHONE_CORRECTED", "ACCEPTED",
 			"ACCEPTANCE_CANCELLED", "EVIDENCE_CORRECTED", "CONTACT_CHANGED", "PHONE_RELEASED", "CONTACT_ACCEPTED",
 			"CONTACT_KEPT", "STOPPED", "LEAD_PHONE_DROPPED", "LEAD_PHONE_RESTORED", "LEAD_SENT_BY_STAFF", "DISCARDED",
@@ -131,6 +140,7 @@ class LandlordPartySchemaPostgresTest {
 	private final List<String> steps = new ArrayList<>();
 	private final List<String> findings = new ArrayList<>();
 	private JdbcTemplate jdbc;
+	private MigrationVersion beforeEndFiles;
 	private List<Map<String, Object>> proofsBefore;
 	private List<Map<String, Object>> ownersBefore;
 	private List<Map<String, Object>> ownershipsBefore;
@@ -175,6 +185,9 @@ class LandlordPartySchemaPostgresTest {
 	@Test
 	void files_thatLockAnExistingTable_setTheLockTimeout() {
 		for (String file : FILES.subList(1, FILES.size())) {
+			assertEquals("SET LOCAL lock_timeout = '5s'", firstStatementOf(file), file);
+		}
+		for (String file : END_FILES) {
 			assertEquals("SET LOCAL lock_timeout = '5s'", firstStatementOf(file), file);
 		}
 	}
@@ -298,16 +311,7 @@ class LandlordPartySchemaPostgresTest {
 
 	@Test
 	void landlordParty_statesOf42_accepted() {
-		assertOutcomes("landlord_parties", List.of(
-				new Case("active, not verified", party(), ACCEPTED),
-				new Case("stopped", with(verified(), "state", "STOPPED", "stops", 1), ACCEPTED),
-				new Case("in recheck with a pending name and phone", inRecheck(), ACCEPTED),
-				new Case("phone released", with(verified(), "phone", null, "phone_by_user_id", null,
-						"recheck_since", T0), ACCEPTED),
-				new Case("no phone, never verified", with(party(), "phone", null, "phone_by_user_id", null), ACCEPTED),
-				new Case("discarded", with(party(), "discarded_at", T0), ACCEPTED),
-				new Case("forgotten after a discard", with(forgotten(party()), "discarded_at", T0), ACCEPTED),
-				new Case("forgotten after an acceptance", forgotten(verified()), ACCEPTED)));
+		assertOutcomes("landlord_parties", statesOf42());
 	}
 
 	@Test
@@ -448,23 +452,7 @@ class LandlordPartySchemaPostgresTest {
 
 	@Test
 	void paperProof_statesOf44_accepted() {
-		assertOutcomes("inventory_owner_proofs", List.of(
-				new Case("waiting", waiting(), ACCEPTED),
-				new Case("waiting, voided", with(waiting(), "voided_at", T0), ACCEPTED),
-				new Case("waiting, withdrawn", with(waiting(), "withdrawn_at", T0), ACCEPTED),
-				new Case("waiting, died with a stop and forgotten", typedCleared(waiting()), ACCEPTED),
-				new Case("waiting, a letter of authority", with(waiting(), "document_type", "AUTHORIZATION"), ACCEPTED),
-				new Case("accepted by call", accepted(), ACCEPTED),
-				new Case("accepted in person", acceptedInPerson(), ACCEPTED),
-				new Case("accepted, withdrawn", with(accepted(), "withdrawn_at", T0), ACCEPTED),
-				new Case("accepted, voided", with(accepted(), "voided_at", T0), ACCEPTED),
-				new Case("accepted, corrected", with(accepted(), "voided_at", T0, "corrected_at", T0), ACCEPTED),
-				new Case("accepted, cancelled", cancelled(accepted()), ACCEPTED),
-				new Case("accepted, withdrawn, cancelled", with(cancelled(accepted()), "withdrawn_at", T0), ACCEPTED),
-				new Case("refused", refused(), ACCEPTED),
-				new Case("refused, withdrawn", with(refused(), "withdrawn_at", T0), ACCEPTED),
-				new Case("refused, sent by staff", with(refused(), "lead_sent_by", "STAFF"), ACCEPTED),
-				new Case("refused, forgotten", typedCleared(refused()), ACCEPTED)));
+		assertOutcomes("inventory_owner_proofs", statesOf44());
 	}
 
 	@Test
@@ -478,7 +466,7 @@ class LandlordPartySchemaPostgresTest {
 				new Case("waiting with a checker", with(waiting(), "owner_check_by_user_id", MANAGER, "owner_check_at",
 						T0, "owner_check_basis", "asked about the home"), PROOF_CHECK),
 				new Case("waiting with a method", with(waiting(), "check_method", "CALL"), PROOF_CHECK),
-				new Case("waiting, corrected", with(waiting(), "corrected_at", T0), PROOF_CHECK),
+				new Case("waiting, corrected", with(waiting(), "corrected_at", T0, "voided_at", T0), PROOF_CHECK),
 				new Case("waiting, cancelled", cancelled(waiting()), PROOF_CHECK),
 				new Case("accepted on a letter of authority", with(accepted(), "document_type", "AUTHORIZATION"),
 						PROOF_CHECK),
@@ -532,6 +520,72 @@ class LandlordPartySchemaPostgresTest {
 
 		assertEquals("uq_inventory_owner_proofs_in_force", outcomeOf(() -> insert("inventory_owner_proofs",
 				with(waiting(), "intake_id", account.get("intake_id")))));
+	}
+
+	// ==================== the end of a record and of a proof (spec 4.2, 4.4) ====================
+
+	@Test
+	void forgotten_withAnyValue_refused() {
+		String rule = "chk_landlord_parties_forgotten_empty";
+		Map<String, Object> forgotten = forgotten(verified());
+		assertOutcomes("landlord_parties", List.of(
+				new Case("a name", with(forgotten, "full_name", "Nguyen Van A", "name_by_user_id", SALE), rule),
+				new Case("a phone", with(forgotten, "phone", phone(), "phone_by_user_id", SALE), rule),
+				new Case("a pending name", with(forgotten, "recheck_since", T0, "pending_name", "Nguyen Van B",
+						"pending_name_by_user_id", SALE), rule),
+				new Case("a pending phone", with(forgotten, "recheck_since", T0, "pending_phone", phone(),
+						"pending_phone_by_user_id", SALE), rule)));
+	}
+
+	@Test
+	void corrected_notVoided_refused() {
+		String rule = "chk_inventory_owner_proofs_corrected_voided";
+		assertOutcomes("inventory_owner_proofs", List.of(
+				new Case("in force", with(accepted(), "corrected_at", T0), rule),
+				new Case("withdrawn", with(accepted(), "corrected_at", T0, "withdrawn_at", T0), rule)));
+	}
+
+	/** On evidence that waits in force the older constraint answers, so these rows are out of force. */
+	@Test
+	void typedValues_oneAlone_refused() {
+		String rule = "chk_inventory_owner_proofs_typed_pair";
+		Map<String, Object> voided = with(waiting(), "voided_at", T0);
+		assertOutcomes("inventory_owner_proofs", List.of(
+				new Case("refused, the name alone", with(refused(), "typed_phone", null), rule),
+				new Case("refused, the phone alone", with(refused(), "name_on_document", null), rule),
+				new Case("voided, the name alone", with(voided, "typed_phone", null), rule),
+				new Case("voided, the phone alone", with(voided, "name_on_document", null), rule)));
+	}
+
+	/**
+	 * What a server without the three constraints may write, stored before the first file and again after each one: every
+	 * state of an account's proof, of a record and of evidence on paper, those included that no command reaches yet.
+	 */
+	@Test
+	void endState_oldServersRows_pass() {
+		jdbc.execute("CREATE DATABASE end_state");
+		DriverManagerDataSource dataSource = dataSourceOf("end_state");
+		List<String> written = new ArrayList<>();
+		migrate(dataSource, beforeEndFiles);
+		writesInto(dataSource, () -> serverBeforeTheEndFilesWrites("before", written));
+
+		for (String file : END_FILES) {
+			assertEquals(1, migrate(dataSource, migrations.get(file).getVersion()), file);
+			writesInto(dataSource, () -> serverBeforeTheEndFilesWrites(file, written));
+		}
+
+		assertEquals(List.of(), written.stream().filter(line -> !line.endsWith(": " + ACCEPTED)).toList());
+		assertEquals((END_FILES.size() + 1) * (accountProofStates().size() + statesOf42().size() + statesOf44().size()),
+				written.size());
+	}
+
+	@Test
+	void endState_validated() {
+		assertEquals(List.of("chk_inventory_owner_proofs_corrected_voided true",
+						"chk_inventory_owner_proofs_typed_pair true", "chk_landlord_parties_forgotten_empty true"),
+				jdbc.queryForList("SELECT conname || ' ' || convalidated FROM pg_constraint WHERE conname IN"
+						+ " ('chk_landlord_parties_forgotten_empty', 'chk_inventory_owner_proofs_corrected_voided',"
+						+ " 'chk_inventory_owner_proofs_typed_pair') ORDER BY conname", String.class));
 	}
 
 	// ==================== the owner of a property (spec 4.3, 8.2; files 10 to 14) ====================
@@ -643,6 +697,16 @@ class LandlordPartySchemaPostgresTest {
 						everyColumn(OLD_PROPERTY_COLUMNS, with(legacyProperty(), "owner_id", null))));
 	}
 
+	private void serverBeforeTheEndFilesWrites(String step, List<String> written) {
+		List<String> proofColumns = Stream.concat(OLD_PROOF_COLUMNS.stream(), NEW_PROOF_COLUMNS.stream()).toList();
+		accountProofStates().forEach((state, values) -> written.add(step + ": account proof " + state + ": "
+				+ outcomeOf(() -> insertAndUpdate("inventory_owner_proofs", proofColumns, with(accountProof(), values)))));
+		statesOf42().forEach(state -> written.add(step + ": record " + state.name() + ": "
+				+ outcomeOf(() -> insertAndUpdate("landlord_parties", PARTY_COLUMNS, state.row()))));
+		statesOf44().forEach(state -> written.add(step + ": evidence " + state.name() + ": "
+				+ outcomeOf(() -> insertAndUpdate("inventory_owner_proofs", proofColumns, state.row()))));
+	}
+
 	/** The columns of each state beyond those of a new account proof (property-create intake spec 4.6). */
 	private static Map<String, Map<String, Object>> accountProofStates() {
 		Map<String, Object> checked = Map.of("owner_check_by_user_id", MANAGER, "owner_check_basis", "called the owner",
@@ -713,6 +777,41 @@ class LandlordPartySchemaPostgresTest {
 				"forgotten_at", T0);
 	}
 
+	/** Every state of a record that the spec knows, a fresh row each. */
+	private List<Case> statesOf42() {
+		return List.of(
+				new Case("active, not verified", party(), ACCEPTED),
+				new Case("stopped", with(verified(), "state", "STOPPED", "stops", 1), ACCEPTED),
+				new Case("in recheck with a pending name and phone", inRecheck(), ACCEPTED),
+				new Case("phone released", with(verified(), "phone", null, "phone_by_user_id", null,
+						"recheck_since", T0), ACCEPTED),
+				new Case("no phone, never verified", with(party(), "phone", null, "phone_by_user_id", null), ACCEPTED),
+				new Case("discarded", with(party(), "discarded_at", T0), ACCEPTED),
+				new Case("forgotten after a discard", with(forgotten(party()), "discarded_at", T0), ACCEPTED),
+				new Case("forgotten after an acceptance", forgotten(verified()), ACCEPTED));
+	}
+
+	/** Every state of evidence on paper that the spec knows, a fresh row each. */
+	private List<Case> statesOf44() {
+		return List.of(
+				new Case("waiting", waiting(), ACCEPTED),
+				new Case("waiting, voided", with(waiting(), "voided_at", T0), ACCEPTED),
+				new Case("waiting, withdrawn", with(waiting(), "withdrawn_at", T0), ACCEPTED),
+				new Case("waiting, died with a stop and forgotten", typedCleared(waiting()), ACCEPTED),
+				new Case("waiting, a letter of authority", with(waiting(), "document_type", "AUTHORIZATION"), ACCEPTED),
+				new Case("accepted by call", accepted(), ACCEPTED),
+				new Case("accepted in person", acceptedInPerson(), ACCEPTED),
+				new Case("accepted, withdrawn", with(accepted(), "withdrawn_at", T0), ACCEPTED),
+				new Case("accepted, voided", with(accepted(), "voided_at", T0), ACCEPTED),
+				new Case("accepted, corrected", with(accepted(), "voided_at", T0, "corrected_at", T0), ACCEPTED),
+				new Case("accepted, cancelled", cancelled(accepted()), ACCEPTED),
+				new Case("accepted, withdrawn, cancelled", with(cancelled(accepted()), "withdrawn_at", T0), ACCEPTED),
+				new Case("refused", refused(), ACCEPTED),
+				new Case("refused, withdrawn", with(refused(), "withdrawn_at", T0), ACCEPTED),
+				new Case("refused, sent by staff", with(refused(), "lead_sent_by", "STAFF"), ACCEPTED),
+				new Case("refused, forgotten", typedCleared(refused()), ACCEPTED));
+	}
+
 	private String storedParty() {
 		return stored("landlord_parties", party());
 	}
@@ -774,7 +873,7 @@ class LandlordPartySchemaPostgresTest {
 				"checklist_id", id("CHKL"), "scope_hash", HASH, "owner_check", "REQUIRED", "party_id", storedParty(),
 				"party_stops", 0, "document_type", "TITLE_CERTIFICATE", "document_date", DAY, "file_reference",
 				"HS-2026-00001", "name_on_document", "Nguyen Van A", "typed_phone", phone(), "recorded_by_user_id",
-				SALE, "recorded_at", T0);
+				SALE, "recorded_at", T0, "phrase_failed_attempts", 0);
 	}
 
 	/** A of the plan: W accepted by call. */
@@ -939,6 +1038,17 @@ class LandlordPartySchemaPostgresTest {
 		return new DriverManagerDataSource(url, postgres.getUsername(), postgres.getPassword());
 	}
 
+	/** The rows of this class go to another database while the action runs. */
+	private void writesInto(DriverManagerDataSource database, Runnable action) {
+		JdbcTemplate main = jdbc;
+		jdbc = new JdbcTemplate(database);
+		try {
+			action.run();
+		} finally {
+			jdbc = main;
+		}
+	}
+
 	private static int migrate(DriverManagerDataSource dataSource, MigrationVersion target) {
 		return Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").target(target).load()
 				.migrate().migrationsExecuted;
@@ -954,11 +1064,17 @@ class LandlordPartySchemaPostgresTest {
 			if (migrations.isEmpty() && !FILES.contains(migration.getDescription())) {
 				previous = migration.getVersion();
 			}
-			if (FILES.contains(migration.getDescription())) {
+			if (FILES.contains(migration.getDescription()) || END_FILES.contains(migration.getDescription())) {
 				migrations.put(migration.getDescription(), migration);
+			}
+			if (END_FILES.stream().noneMatch(migrations::containsKey)) {
+				beforeEndFiles = migration.getVersion();
 			}
 		}
 		for (String file : FILES) {
+			assertNotNull(migrations.get(file), "no migration has the description " + file);
+		}
+		for (String file : END_FILES) {
 			assertNotNull(migrations.get(file), "no migration has the description " + file);
 		}
 		return previous;

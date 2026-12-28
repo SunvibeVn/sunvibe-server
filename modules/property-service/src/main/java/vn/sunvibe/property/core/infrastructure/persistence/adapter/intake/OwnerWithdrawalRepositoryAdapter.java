@@ -10,10 +10,14 @@ import vn.sunvibe.property.core.domain.repository.OwnerWithdrawalDomainRepositor
 import vn.sunvibe.property.core.infrastructure.persistence.entity.intake.OwnerWithdrawalEntity;
 import vn.sunvibe.property.core.infrastructure.persistence.mapper.manual.IntakeEntityMapper;
 import vn.sunvibe.property.core.infrastructure.persistence.repository.intake.OwnerWithdrawalJpaRepository;
+import vn.sunvibe.property.core.infrastructure.persistence.repository.intake.OwnerWithdrawalJpaRepository.LeadTimeRow;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 /** Repository Implementation - the withdrawals of one home. As for intake rows, no entity stays managed. */
 @Service
@@ -48,6 +52,12 @@ public class OwnerWithdrawalRepositoryAdapter implements OwnerWithdrawalDomainRe
     @Override
     public Optional<Instant> latestRecordedAt(String leadId) {
         return jpaRepository.findLatestRecordedAt(leadId);
+    }
+
+    @Override
+    public Map<String, Instant> latestRecordedAt(Collection<String> leadIds) {
+        return leadIds.isEmpty() ? Map.of() : jpaRepository.findLatestRecordedAtOf(leadIds).stream()
+                .collect(Collectors.toMap(LeadTimeRow::getLeadId, LeadTimeRow::getLatestAt));
     }
 
     private OwnerWithdrawal read(OwnerWithdrawalEntity entity) {

@@ -5,5 +5,7 @@ public enum LeadPhoneReason {
     NO_ANSWER,
     STAFF_PHONE,
     STAFF_SENT_LEAD,
-    DROPPED
+    DROPPED,
+    /** Of a recheck alone: the lead had no evidence of the landlord accepted before the contact changed. */
+    NO_EARLIER_EVIDENCE
 }

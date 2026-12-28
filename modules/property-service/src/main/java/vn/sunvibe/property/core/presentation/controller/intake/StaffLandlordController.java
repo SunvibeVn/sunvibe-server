@@ -13,6 +13,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -23,6 +24,7 @@ import vn.sunvibe.property.core.application.usecase.intake.LandlordEvidenceUseCa
 import vn.sunvibe.property.core.application.usecase.intake.LandlordReadUseCase;
 import vn.sunvibe.property.core.application.usecase.intake.LandlordView;
 import vn.sunvibe.property.core.presentation.converter.LandlordRequestConverter;
+import vn.sunvibe.property.core.presentation.dto.request.landlord.LandlordCorrectionRequest;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.LandlordEvidenceRequest;
 import vn.sunvibe.property.core.presentation.resolver.IntakeActorResolver;
 import vn.sunvibe.shared.dto.response.error.ErrorResponse;
@@ -91,5 +93,34 @@ public class StaffLandlordController {
     public IntakeBlockView recordLandlordEvidence(@PathVariable("leadId") String leadId,
                                                   @Valid @RequestBody LandlordEvidenceRequest request) {
         return evidence.record(leadId, actors.current(), converter.toCommand(request));
+    }
+
+    @PostMapping("/landlord-evidence/corrections")
+    @PreAuthorize("hasAnyRole('SALES_MANAGER','ADMIN')")
+    @Operation(summary = "Correct accepted evidence of the same landlord; the home of the lead's result stops until somebody else has"
+            + " checked the new evidence and the assignee has restored")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "The block; the new evidence waits for its check"),
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED with its fields, or MALFORMED_REQUEST. A phone is no"
+                    + " field of it",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "401", description = "Authentication required",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "403", description = "Caller is no SALES_MANAGER or ADMIN",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "404", description = "The lead or its evidence does not exist or is not visible, or the"
+                    + " intake is off",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "409", description = "INTAKE_STATE when the current intake has no accepted evidence in force,"
+                    + " INTAKE_GATE_FAILED, CONCURRENT_MODIFICATION, or LANDLORD_RECHECK_PENDING while the landlord has no phone",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    public IntakeBlockView correctLandlordEvidence(@PathVariable("leadId") String leadId,
+                                                   @Valid @RequestBody LandlordCorrectionRequest request) {
+        return evidence.correct(leadId, actors.current(), converter.toCommand(request));
     }
 }
