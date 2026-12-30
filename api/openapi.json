@@ -32432,7 +32432,8 @@
           },
           "numbersOnLead" : {
             "type" : "integer",
-            "format" : "int64"
+            "format" : "int64",
+            "description" : "How many different landlord's phones the evidence recorded on this lead had, at least: evidence whose phone was erased after its time counts by its landlord record"
           },
           "otherIntakesWithFileReference" : {
             "type" : "integer",
