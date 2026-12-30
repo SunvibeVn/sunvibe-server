@@ -187,6 +187,23 @@ final class PaperOwnerFixture {
 				otherParty, answer, "SAME_PERSON".equals(answer) ? otherParty : null, checkerId, Timestamp.from(Instant.now()), proofId);
 	}
 
+	/** What the landlord answered at this time about the confirmations that accounts gave on the lead before. */
+	void oldConfirmations(String proofId, String answer, Instant at) {
+		boolean asked = !"IN_DOUBT".equals(answer);
+		Timestamp time = Timestamp.from(at);
+		jdbc.update("insert into inventory_old_confirmation_answers (id, lead_id, proof_id, answer, confirmed_by, contacted_at,"
+						+ " check_method, numbers_used, lead_sent_by, question_version, basis, recorded_by_user_id, recorded_at)"
+						+ " select ?, lead_id, id, ?, 'LANDLORD', ?, ?, ?, ?, 'old-confirmations-2026-12', 'Asked who had confirmed', ?, ?"
+						+ " from inventory_owner_proofs where id = ?", ROW_IDS.incrementAndGet(), answer, asked ? time : null,
+				asked ? "CALL" : null, asked ? "LEAD_PHONE" : null, asked ? "LANDLORD" : "NOT_ASKED", checkerId, time, proofId);
+	}
+
+	/** An account without a say any more tried to withdraw at this time. */
+	void triedInVain(String intakeId, Instant at) {
+		jdbc.update("insert into inventory_intake_events (intake_id, action, occurred_at) values (?, 'OWNER_WITHDRAWAL_NOT_COUNTED', ?)",
+				intakeId, Timestamp.from(at));
+	}
+
 	/** The landlord stops everything. */
 	void stopAll(String partyId) {
 		jdbc.update("update landlord_parties set state = 'STOPPED', stops = stops + 1 where id = ?", partyId);

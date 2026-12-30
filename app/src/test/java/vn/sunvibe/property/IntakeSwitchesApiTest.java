@@ -200,7 +200,8 @@ class IntakeSwitchesApiTest {
 			addEvidence(lead, records);
 			body.with(lead);
 		} finally {
-			for (String table : List.of("inventory_owner_withdrawals", "inventory_owner_proofs", "inventory_intakes")) {
+			for (String table : List.of("inventory_old_confirmation_answers", "inventory_owner_withdrawals",
+					"inventory_owner_proofs", "inventory_intakes")) {
 				jdbc.update("delete from " + table + " where lead_id = ?", lead);
 			}
 			SurveyApiTestSupport.deleteSurveyRows(jdbc, List.of(lead));

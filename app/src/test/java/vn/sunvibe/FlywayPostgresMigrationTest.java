@@ -69,6 +69,10 @@ class FlywayPostgresMigrationTest {
 			"V202612281401__add_inventory_owner_proofs_end_checks.sql",
 			"V202612281402__validate_landlord_end_checks.sql");
 
+	/** Checked apart from the list for the same reason. */
+	private static final String OLD_CONFIRMATION_ANSWERS_MIGRATION =
+			"V202612301900__create_inventory_old_confirmation_answers.sql";
+
 	@Autowired
 	private JdbcTemplate jdbc;
 
@@ -85,6 +89,7 @@ class FlywayPostgresMigrationTest {
 		assertTrue(applied.remove(PUBLIC_CHANGED_AT_MIGRATION), "not applied: " + PUBLIC_CHANGED_AT_MIGRATION);
 		PHOTO_WITHDRAWAL_MIGRATIONS.forEach(script -> assertTrue(applied.remove(script), "not applied: " + script));
 		LANDLORD_END_MIGRATIONS.forEach(script -> assertTrue(applied.remove(script), "not applied: " + script));
+		assertTrue(applied.remove(OLD_CONFIRMATION_ANSWERS_MIGRATION), "not applied: " + OLD_CONFIRMATION_ANSWERS_MIGRATION);
 
 		assertEquals(
 				List.of("V202610150220__create_permission_tables.sql", "V202610150221__create_property_tables.sql",

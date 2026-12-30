@@ -317,7 +317,7 @@ heads say what each one locks. Tests ran them on throw-away PostgreSQL 17 databa
 
 Which script runs before the start depends on the database. Without the table `landlord_parties` the eighteen are still to
 come: `landlord-schema-preflight.sql`, as below. With that table and without the constraint
-`chk_landlord_parties_forgotten_empty` only the three are: `landlord-path-status.sql`, and its lines
+`chk_landlord_parties_forgotten_empty` only the three and what follows them are: `landlord-path-status.sql`, and its lines
 `forgotten_with_a_value`, `corrected_not_voided` and `typed_value_alone` have to say 0, or the third file fails and the start
 ends. Another number goes to the hub; nothing is repaired by hand.
 
@@ -405,6 +405,10 @@ line's name; nothing is repaired by hand. Two of these lines are about whose hom
 Nobody writes an owner, an `OWNER` row or a `proof_id` by hand to bring them to 0: the row that is wrong is the evidence
 of what went wrong.
 
+**Once a month, while it is on.** `q landlord-path-status.sql`. When `leads_tried_after_a_yes_45_days` is above 0, the same person
+runs `q leads-tried-after-a-yes.sql` and gives its answer to one ADMIN as a file, which is deleted once they have gone through
+it. The list goes into no ticket, chat or log.
+
 **In an incident.** `false` and a restart is the first step. After it nobody records new evidence, while checks,
 cancellations, withdrawals and reads go on. An intake that is on paper stays on paper, and nothing is deleted.
 
@@ -412,8 +416,10 @@ cancellations, withdrawals and reads go on. An intake that is on paper stays on 
 was closed, its requirement changed, there is a newer survey or one is asked for, or a photo of the survey is lost), discards
 landlord records that nobody uses, and 30 days after the end of a record or of evidence erases its name and phone.
 
-- What it erases does not come back, but from a backup of before that night: then a later run erases it again, up to 30 days after
-  the restore. Evidence that it ended and a record that it discarded do not come back either: the paper is recorded once more.
+- What it erases does not come back, but from a backup of before that night. When that backup already holds the end of the
+  evidence or the record, a later run erases it again, up to 30 days after the restore; a refusal, a cancellation or a withdrawal
+  that came after the backup has to be repeated first (section 10). Evidence that it ended and a record that it discarded do not
+  come back either: the paper is recorded once more.
 - Turning the paper path or the intake off does not stop it.
 - `PROPERTY_INTAKE_LANDLORD_CLEANUP_CRON=-` and a restart do. The default is back when the variable is gone and the API
   restarted.

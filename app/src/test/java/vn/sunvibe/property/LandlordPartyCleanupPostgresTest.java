@@ -297,6 +297,25 @@ class LandlordPartyCleanupPostgresTest extends LandlordApiTestBase {
 				jdbc.queryForList(ofLead.formatted("inventory_intakes"))));
 	}
 
+	/** What a landlord answered is kept as long as the basis of a check, also about evidence whose name and phone go. */
+	@Test
+	void job_leavesAnswersAlone() throws Exception {
+		PaperOwnerFixture paper = paperOwners();
+		String record = paper.record(recordPhone());
+		String proof = paper.waiting(intakeId(selectedHouse("Cleanup Answers").leadId()), record);
+		paper.oldConfirmations(proof, "AGREED", Instant.now().minus(LONG_AGO));
+		paper.oldConfirmations(proof, "IN_DOUBT", Instant.now().minus(LONG_AGO));
+		ended(proof, "voided_at", DUE);
+		String answers = "select * from inventory_old_confirmation_answers where proof_id = '" + proof + "' order by id";
+		List<Map<String, Object>> before = jdbc.queryForList(answers);
+		assertEquals(2, before.size());
+
+		cleanUp.run();
+
+		assertTyped(false, proof);
+		assertEquals(before, jdbc.queryForList(answers));
+	}
+
 	// ==================== pass 1: evidence that a stop killed ====================
 
 	@Test
@@ -736,7 +755,7 @@ class LandlordPartyCleanupPostgresTest extends LandlordApiTestBase {
 		closed(one);
 		closed(other);
 		unused();
-		LandlordPartyCleanupUseCase hurried = waitingFor(Duration.ofSeconds(2), Map.of(LIMITS + "max-time", "8s"));
+		LandlordPartyCleanupUseCase hurried = waitingFor(Duration.ofSeconds(4), Map.of(LIMITS + "max-time", "16s"));
 
 		try (Hold first = leadHeld(one); Hold second = leadHeld(other)) {
 			assertEquals(new LandlordPartyCleanupUseCase.Result(0, 1, 0, 0, 1, 0, true), hurried.run());

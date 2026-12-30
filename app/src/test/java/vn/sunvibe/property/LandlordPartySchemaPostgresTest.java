@@ -86,6 +86,9 @@ class LandlordPartySchemaPostgresTest {
 			"add inventory owner proofs end checks",
 			"validate landlord end checks");
 
+	/** What a landlord answers about old confirmations: a later deploy again. */
+	private static final List<String> ANSWER_FILES = List.of("create inventory old confirmation answers");
+
 	// The columns the server of before these files writes: constants, because its entities change with a later slice.
 	private static final List<String> OLD_PROOF_COLUMNS = List.of("id", "intake_id", "request_id", "lead_id",
 			"intent_cycle", "checklist_id", "user_id", "scope_hash", "statement_version", "confirmed_at",
@@ -187,9 +190,8 @@ class LandlordPartySchemaPostgresTest {
 		for (String file : FILES.subList(1, FILES.size())) {
 			assertEquals("SET LOCAL lock_timeout = '5s'", firstStatementOf(file), file);
 		}
-		for (String file : END_FILES) {
-			assertEquals("SET LOCAL lock_timeout = '5s'", firstStatementOf(file), file);
-		}
+		Stream.concat(END_FILES.stream(), ANSWER_FILES.stream())
+				.forEach(file -> assertEquals("SET LOCAL lock_timeout = '5s'", firstStatementOf(file), file));
 	}
 
 	/** Review focus 5: the file gives up on a busy table, leaves nothing behind and runs again later. */
@@ -261,6 +263,7 @@ class LandlordPartySchemaPostgresTest {
 				+ " FROM pg_constraint c WHERE c.contype = 'f' AND c.conrelid IN ('landlord_parties'::regclass,"
 				+ " 'landlord_party_history'::regclass, 'inventory_owner_withdrawals'::regclass,"
 				+ " 'inventory_case_owner_answers'::regclass, 'inventory_owner_proofs'::regclass,"
+				+ " 'inventory_old_confirmation_answers'::regclass,"
 				+ " 'property_ownerships'::regclass) AND NOT EXISTS (SELECT 1 FROM pg_index i"
 				+ " WHERE i.indrelid = c.conrelid AND i.indkey[0] = c.conkey[1])", String.class));
 	}
@@ -563,19 +566,24 @@ class LandlordPartySchemaPostgresTest {
 	 */
 	@Test
 	void endState_oldServersRows_pass() {
-		jdbc.execute("CREATE DATABASE end_state");
-		DriverManagerDataSource dataSource = dataSourceOf("end_state");
+		assertOldServersRowsPass("end_state", beforeEndFiles, END_FILES);
+	}
+
+	/** Stored before the first of these files, which come one after the other, and again after each one. */
+	private void assertOldServersRowsPass(String database, MigrationVersion before, List<String> files) {
+		jdbc.execute("CREATE DATABASE " + database);
+		DriverManagerDataSource dataSource = dataSourceOf(database);
 		List<String> written = new ArrayList<>();
-		migrate(dataSource, beforeEndFiles);
+		migrate(dataSource, before);
 		writesInto(dataSource, () -> serverBeforeTheEndFilesWrites("before", written));
 
-		for (String file : END_FILES) {
+		for (String file : files) {
 			assertEquals(1, migrate(dataSource, migrations.get(file).getVersion()), file);
 			writesInto(dataSource, () -> serverBeforeTheEndFilesWrites(file, written));
 		}
 
 		assertEquals(List.of(), written.stream().filter(line -> !line.endsWith(": " + ACCEPTED)).toList());
-		assertEquals((END_FILES.size() + 1) * (accountProofStates().size() + statesOf42().size() + statesOf44().size()),
+		assertEquals((files.size() + 1) * (accountProofStates().size() + statesOf42().size() + statesOf44().size()),
 				written.size());
 	}
 
@@ -586,6 +594,70 @@ class LandlordPartySchemaPostgresTest {
 				jdbc.queryForList("SELECT conname || ' ' || convalidated FROM pg_constraint WHERE conname IN"
 						+ " ('chk_landlord_parties_forgotten_empty', 'chk_inventory_owner_proofs_corrected_voided',"
 						+ " 'chk_inventory_owner_proofs_typed_pair') ORDER BY conname", String.class));
+	}
+
+	// ==================== what a landlord answers about old confirmations (spec 4.7, 8.1) ====================
+
+	/** A server that does not know the table goes on writing records and evidence as it did. */
+	@Test
+	void oldConfirmationAnswers_oldServersRows_pass() {
+		assertOldServersRowsPass("old_answers", migrations.get(END_FILES.getLast()).getVersion(), ANSWER_FILES);
+	}
+
+	@Test
+	void oldConfirmationAnswers_indexes_haveTheirColumns() {
+		assertEquals("(lead_id, recorded_at)", definitionOf("idx_inventory_old_confirmation_answers_lead_recorded"));
+		assertEquals("(proof_id)", definitionOf("idx_inventory_old_confirmation_answers_proof_id"));
+	}
+
+	@Test
+	void oldConfirmationAnswers_eachConstraint() {
+		List<Case> cases = new ArrayList<>(List.of(
+				new Case("agreed in a call", agreed(), ACCEPTED),
+				new Case("agreed in person", inPerson(agreed()), ACCEPTED),
+				new Case("asked before it was stored", with(agreed(), "contacted_at", T0.minusHours(1)), ACCEPTED),
+				new Case("in doubt", inDoubt(), ACCEPTED),
+				new Case("in doubt, sent by staff", with(inDoubt(), "lead_sent_by", "STAFF"), ACCEPTED),
+				new Case("not agreed, sender not asked", with(notAgreed(), "lead_sent_by", "NOT_ASKED"), ACCEPTED)));
+		addValues(cases, this::agreed, "lead_sent_by", List.of("LANDLORD", "OTHER_NOT_STAFF", "STAFF"));
+		addValues(cases, this::agreed, "confirmed_by", List.of("LANDLORD", "SOMEBODY_ELSE", "NOT_KNOWN"));
+		addValues(cases, this::notAgreed, "numbers_used", NUMBERS_USED);
+		addValues(cases, this::agreed, "numbers_used", NUMBERS_USED.stream()
+				.filter(numbers -> !"LANDLORD_PHONE".equals(numbers)).toList());
+
+		refusedBy(cases, "agreed", "agreed, only the number of the record", with(agreed(), "numbers_used", "LANDLORD_PHONE"));
+		refusedBy(cases, "agreed", "agreed, sender not asked", with(agreed(), "lead_sent_by", "NOT_ASKED"));
+		refusedBy(cases, "agreed", "agreed in person, sender not asked", with(inPerson(agreed()), "lead_sent_by", "NOT_ASKED"));
+		refusedBy(cases, "answer", "another answer", with(agreed(), "answer", "MAYBE"));
+		refusedBy(cases, "call", "a call without numbers", with(notAgreed(), "numbers_used", null));
+		refusedBy(cases, "call", "in person with numbers", with(notAgreed(), "check_method", "IN_PERSON"));
+		refusedBy(cases, "call", "in doubt with numbers", with(inDoubt(), "numbers_used", "LEAD_PHONE"));
+		refusedBy(cases, "check_method", "another way", with(inPerson(notAgreed()), "check_method", "EMAIL"));
+		refusedBy(cases, "confirmed_by", "another holder", with(agreed(), "confirmed_by", "NOBODY"));
+		refusedBy(cases, "contact", "agreed without a call", without(agreed()));
+		refusedBy(cases, "contact", "not agreed without a call", without(notAgreed()));
+		refusedBy(cases, "contact", "a time without a way", with(without(notAgreed()), "contacted_at", T0));
+		refusedBy(cases, "contact", "in doubt with a call", with(agreed(), "answer", "IN_DOUBT", "lead_sent_by", "STAFF"));
+		refusedBy(cases, "contact", "in doubt with a time", with(inDoubt(), "contacted_at", T0));
+		refusedBy(cases, "in_doubt", "in doubt, sent by the landlord", with(inDoubt(), "lead_sent_by", "LANDLORD"));
+		refusedBy(cases, "in_doubt", "in doubt, sent by somebody else", with(inDoubt(), "lead_sent_by", "OTHER_NOT_STAFF"));
+		refusedBy(cases, "lead_sent_by", "another sender", with(agreed(), "lead_sent_by", "NOBODY"));
+		refusedBy(cases, "numbers_used", "a number nobody knows", with(agreed(), "numbers_used", "FAX"));
+		refusedBy(cases, "numbers_used", "numbers in another order", with(agreed(), "numbers_used", "LANDLORD_PHONE,LEAD_PHONE"));
+		refusedBy(cases, "numbers_used", "no number as an empty text", with(agreed(), "numbers_used", ""));
+		refusedBy(cases, "times", "asked after it was stored", with(agreed(), "contacted_at", T0.plusSeconds(1)));
+		cases.add(new Case("evidence nobody knows", with(agreed(), "proof_id", id("GONE")),
+				"fk_inventory_old_confirmation_answers_proof_id"));
+		for (String column : List.of("id", "lead_id", "proof_id", "answer", "confirmed_by", "lead_sent_by", "question_version",
+				"basis", "recorded_by_user_id", "recorded_at")) {
+			cases.add(new Case("without " + column, with(agreed(), column, null), "not null " + column));
+		}
+
+		assertOutcomes("inventory_old_confirmation_answers", cases);
+	}
+
+	private static void refusedBy(List<Case> cases, String rule, String name, Map<String, Object> row) {
+		cases.add(new Case(name, row, "chk_inventory_old_confirmation_answers_" + rule));
 	}
 
 	// ==================== the owner of a property (spec 4.3, 8.2; files 10 to 14) ====================
@@ -901,6 +973,31 @@ class LandlordPartySchemaPostgresTest {
 				"the wrong person");
 	}
 
+	/** The landlord agreed in a call that the old confirmations have no say any more. */
+	private Map<String, Object> agreed() {
+		return row("id", (long) sequence.incrementAndGet(), "lead_id", id("LEAD"), "proof_id",
+				stored("inventory_owner_proofs", accepted()), "answer", "AGREED", "confirmed_by", "LANDLORD", "contacted_at", T0,
+				"check_method", "CALL", "numbers_used", "LEAD_PHONE", "lead_sent_by", "LANDLORD", "question_version",
+				"old-confirmations-2026-12", "basis", "asked about the home", "recorded_by_user_id", MANAGER, "recorded_at", T0);
+	}
+
+	private Map<String, Object> notAgreed() {
+		return with(agreed(), "answer", "NOT_AGREED");
+	}
+
+	/** The checker is not sure any more, and calls nobody. */
+	private Map<String, Object> inDoubt() {
+		return with(without(agreed()), "answer", "IN_DOUBT", "lead_sent_by", "NOT_ASKED");
+	}
+
+	private static Map<String, Object> inPerson(Map<String, Object> answer) {
+		return with(answer, "check_method", "IN_PERSON", "numbers_used", null);
+	}
+
+	private static Map<String, Object> without(Map<String, Object> answer) {
+		return with(answer, "contacted_at", null, "check_method", null, "numbers_used", null);
+	}
+
 	private static Map<String, Object> typedCleared(Map<String, Object> proof) {
 		return with(proof, "name_on_document", null, "typed_phone", null, "typed_cleared_at", T0);
 	}
@@ -1064,19 +1161,15 @@ class LandlordPartySchemaPostgresTest {
 			if (migrations.isEmpty() && !FILES.contains(migration.getDescription())) {
 				previous = migration.getVersion();
 			}
-			if (FILES.contains(migration.getDescription()) || END_FILES.contains(migration.getDescription())) {
+			if (Stream.of(FILES, END_FILES, ANSWER_FILES).anyMatch(files -> files.contains(migration.getDescription()))) {
 				migrations.put(migration.getDescription(), migration);
 			}
 			if (END_FILES.stream().noneMatch(migrations::containsKey)) {
 				beforeEndFiles = migration.getVersion();
 			}
 		}
-		for (String file : FILES) {
-			assertNotNull(migrations.get(file), "no migration has the description " + file);
-		}
-		for (String file : END_FILES) {
-			assertNotNull(migrations.get(file), "no migration has the description " + file);
-		}
+		Stream.of(FILES, END_FILES, ANSWER_FILES).flatMap(List::stream)
+				.forEach(file -> assertNotNull(migrations.get(file), "no migration has the description " + file));
 		return previous;
 	}
 
