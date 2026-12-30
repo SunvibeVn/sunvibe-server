@@ -758,7 +758,8 @@ class LandlordPartyCleanupPostgresTest extends LandlordApiTestBase {
 		closed(one);
 		closed(other);
 		unused();
-		LandlordPartyCleanupUseCase hurried = waitingFor(Duration.ofSeconds(4), Map.of(LIMITS + "max-time", "16s"));
+		// The first pass has a quarter of the time, well below one wait: the database's clock may end that wait early
+		LandlordPartyCleanupUseCase hurried = waitingFor(Duration.ofSeconds(4), Map.of(LIMITS + "max-time", "10s"));
 
 		try (Hold first = leadHeld(one); Hold second = leadHeld(other)) {
 			assertEquals(new LandlordPartyCleanupUseCase.Result(0, 1, 0, 0, 1, 0, true), hurried.run());
