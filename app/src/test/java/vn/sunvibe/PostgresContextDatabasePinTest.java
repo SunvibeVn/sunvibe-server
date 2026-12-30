@@ -26,6 +26,7 @@ import org.springframework.test.context.TestContext;
 import org.springframework.test.context.TestContextManager;
 
 import vn.sunvibe.PostgresContainerConfig.PostgresTestDatabase;
+import vn.sunvibe.config.FlywayConnectionConfig;
 
 /**
  * SV-322: what the database of a test context holds when the context has started, whichever way
@@ -86,7 +87,7 @@ class PostgresContextDatabasePinTest {
 	@Configuration(proxyBeanMethods = false)
 	@ImportAutoConfiguration({ ServiceConnectionAutoConfiguration.class, DataSourceAutoConfiguration.class,
 		JdbcTemplateAutoConfiguration.class, FlywayAutoConfiguration.class })
-	@Import(PostgresContainerConfig.class)
+	@Import({ PostgresContainerConfig.class, FlywayConnectionConfig.class })
 	static class Probe {
 	}
 

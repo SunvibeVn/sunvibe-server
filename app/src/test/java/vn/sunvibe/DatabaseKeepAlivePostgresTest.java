@@ -1,10 +1,10 @@
 package vn.sunvibe;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
-import java.net.Socket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -13,6 +13,7 @@ import java.util.Map;
 import javax.sql.DataSource;
 
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
@@ -21,8 +22,9 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.util.ReflectionTestUtils;
 import org.yaml.snakeyaml.Yaml;
+
+import com.zaxxer.hikari.HikariDataSource;
 
 /**
  * SV-462: a connection of the pool asks the system to look for a database that went away without a word, and the API
@@ -40,19 +42,31 @@ class DatabaseKeepAlivePostgresTest {
 	@Autowired
 	private DataSource dataSource;
 
-	/**
-	 * Read from the socket the driver opened: a misspelt name in application.yml is no error for the driver. By reflection,
-	 * because the driver is no dependency of the compile class path.
-	 */
 	@Test
 	void pooledConnection_asksForKeepAlive() throws Exception {
 		try (Connection connection = dataSource.getConnection()) {
-			Object driver = connection.unwrap(Class.forName("org.postgresql.jdbc.PgConnection"));
-			Object executor = ReflectionTestUtils.invokeMethod(driver, "getQueryExecutor");
-			Object stream = ReflectionTestUtils.getField(executor, "pgStream");
-			Socket socket = ReflectionTestUtils.invokeMethod(stream, "getSocket");
+			assertTrue(DriverSocket.of(connection).getKeepAlive(), "the socket to the database has no keep-alive");
+		}
+	}
 
-			assertTrue(socket.getKeepAlive(), "the socket to the database has no keep-alive");
+	/** The driver's warnings of a URL it cannot read hold the URL or its host. */
+	@Test
+	void driver_doesNotLogTheUrl() {
+		assertFalse(LoggerFactory.getLogger("org.postgresql.Driver").isWarnEnabled());
+		assertFalse(LoggerFactory.getLogger("org.postgresql.util.PGPropertyUtil").isWarnEnabled());
+	}
+
+	/** What it does: FlywayConnectionConfigTest. */
+	@Test
+	void pool_hasALimitToOpenAConnection() throws Exception {
+		assertEquals("30", dataSource.unwrap(HikariDataSource.class).getDataSourceProperties().getProperty("loginTimeout"));
+	}
+
+	/** No read limit unless DB_SOCKET_TIMEOUT_SECONDS is set: the longest statement of the application is not known yet. */
+	@Test
+	void pooledConnection_withoutTheSetting_hasNoReadLimit() throws Exception {
+		try (Connection connection = dataSource.getConnection()) {
+			assertEquals(0, DriverSocket.of(connection).getSoTimeout());
 		}
 	}
 

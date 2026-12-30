@@ -24,6 +24,8 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestContext;
 import org.springframework.test.context.TestContextManager;
 
+import vn.sunvibe.config.FlywayConnectionConfig;
+
 /**
  * SV-322: a context with Flyway on starts on a copy of the one migrated template database of the test JVM, so its own
  * Flyway applies nothing at start; a context that opts out, or sets a Flyway target or locations, gets an empty
@@ -111,7 +113,7 @@ class PostgresTemplateDatabaseTest {
 	@Configuration(proxyBeanMethods = false)
 	@ImportAutoConfiguration({ ServiceConnectionAutoConfiguration.class, DataSourceAutoConfiguration.class,
 		JdbcTemplateAutoConfiguration.class, FlywayAutoConfiguration.class })
-	@Import(PostgresContainerConfig.class)
+	@Import({ PostgresContainerConfig.class, FlywayConnectionConfig.class })
 	static class Probe {
 	}
 
