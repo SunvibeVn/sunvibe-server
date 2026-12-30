@@ -19,12 +19,12 @@ import vn.sunvibe.property.core.application.usecase.intake.OwnerConfirmationUseC
 import vn.sunvibe.property.core.application.usecase.intake.OwnerRequestSnapshot;
 import vn.sunvibe.property.core.domain.model.intake.IntakeStatus;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
-import vn.sunvibe.property.core.domain.model.intake.OwnerCheckState;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.intake.OwnerRequest;
 import vn.sunvibe.property.core.domain.model.intake.OwnerStatement;
 import vn.sunvibe.property.core.domain.model.intake.ProofBinding;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
+import vn.sunvibe.property.core.domain.policy.intake.AccountConfirmationPolicy.Say;
 import vn.sunvibe.property.core.domain.policy.intake.CurrentRowPolicy;
 import vn.sunvibe.property.core.domain.policy.intake.IntakeCodes;
 import vn.sunvibe.property.core.domain.repository.IntakeTrailDomainRepository;
@@ -38,7 +38,6 @@ import vn.sunvibe.shared.transaction.LockWaitPort;
 
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -60,6 +59,8 @@ public class OwnerConfirmationService implements OwnerConfirmationUseCase {
     private static final String OWNER_CONFIRMED_EVENT = "OWNER_CONFIRMED";
     /** The event of an account that withdrew its own confirmation. */
     static final String OWNER_WITHDRAWN_EVENT = "OWNER_WITHDRAWN";
+    /** The event of an account that tried to, after the landlord on paper had agreed that it has no say any more. */
+    private static final String NOT_COUNTED_EVENT = "OWNER_WITHDRAWAL_NOT_COUNTED";
 
     private final OwnerRequestDomainRepository requests;
     private final OwnerProofDomainRepository proofs;
@@ -70,6 +71,7 @@ public class OwnerConfirmationService implements OwnerConfirmationUseCase {
     private final UserDirectoryPort users;
     private final IntakeEvaluator evaluator;
     private final LiveProofs liveProofs;
+    private final AccountConfirmationChecks confirmations;
     private final IntakeCommandSupport support;
     private final OwnerSnapshotCodec snapshots;
     private final IdGenerator<String> ulidGenerator;
@@ -199,18 +201,25 @@ public class OwnerConfirmationService implements OwnerConfirmationUseCase {
         OwnerRequest bound = bound(userId, requestId);
         // A proof withdrawn or voided answers before the password counter can move, unless the lead went to paper; one that died
         // another way answers under the lock, which reads the lead for the first time
-        if (proofs.findByRequestId(requestId).filter(proof -> proof.inForce() || wentToPaper(proof)).isEmpty()) {
+        if (proofs.findByRequestId(requestId).filter(proof -> proof.inForce()
+                || confirmations.everHadSay(proof.getUserId(), proof.getBinding().leadId())).isEmpty()) {
             throw notFound();
         }
         requirePassword(userId, password);
-        run("withdrawn confirmation", () -> withdrawLocked(userId, bound));
+        boolean heard = commands.run("withdrawn confirmation", () -> withdrawLocked(userId, bound));
+        if (!heard) {
+            throw notFound();
+        }
     }
 
     /**
-     * A live confirmation ends whoever refused the account before. Any other one is over or useless, and is heard only when the
-     * lead went to paper and no refusal is the last word on the account; then a result on paper stops with it, at the same time.
+     * A live confirmation ends whoever refused the account before. Any other one is over or useless, and is heard only while the
+     * account has a say on what staff do there on paper; then a result on paper stops with it, at the same time. After the
+     * landlord's yes only the time of the try is stored (property-create paper-owner spec 4.7).
+     *
+     * @return whether it was heard; if not, the caller refuses, because a refusal in here would take the stored time back
      */
-    private void withdrawLocked(String userId, OwnerRequest bound) {
+    private boolean withdrawLocked(String userId, OwnerRequest bound) {
         IntakeLead lead = lockLead(bound);
         List<OwnerProof> ofLead = proofs.findByLeadId(lead.leadId());
         Set<String> onPaper = ofLead.stream().filter(OwnerProof::isPaper).map(OwnerProof::getId).collect(Collectors.toSet());
@@ -222,18 +231,23 @@ public class OwnerConfirmationService implements OwnerConfirmationUseCase {
                 .flatMap(found -> lockProof(found.getId())).orElseThrow(OwnerConfirmationService::notFound);
         List<OwnerProof> ofResults = lockEvidence(results, proof);
         Instant now = IntakeCommandSupport.now();
-        boolean counts = !onPaper.isEmpty() && wentToPaper(proof);
-        if (!counts && liveProof(evaluator.read(lead, now), locked.request()).isEmpty()) {
-            throw notFound();
+        Say say = onPaper.isEmpty() ? Say.NONE : confirmations.read(lead.leadId()).say(proof.getUserId());
+        if (say != Say.HAS && liveProof(evaluator.read(lead, now), locked.request()).isEmpty()) {
+            if (say == Say.NONE) {
+                throw notFound();
+            }
+            trail.recordEvent(locked.row().getId(), null, NOT_COUNTED_EVENT, now);
+            return false;
         }
         if (proof.inForce()) {
             endConfirmation(userId, locked, proof, now);
         } else {
             withdrawAgain(userId, locked, proof, now);
         }
-        if (counts) {
+        if (say == Say.HAS) {
             stopResults(ofResults, now);
         }
+        return true;
     }
 
     /**
@@ -306,20 +320,6 @@ public class OwnerConfirmationService implements OwnerConfirmationUseCase {
             users.notifyOwner(userId, OwnerNotice.OWNER_WITHDRAWN);
         }
         trail.recordEvent(locked.row().getId(), null, OWNER_WITHDRAWN_EVENT, now);
-    }
-
-    /**
-     * The lead has evidence on paper, on whatever row, and the last word of a manager on this account there is no refusal. It is
-     * about the account, so a refusal holds for its older requests too, until a manager has checked it after all. A check that
-     * was only started is no word yet, though it has a time.
-     */
-    private boolean wentToPaper(OwnerProof confirmation) {
-        List<OwnerProof> ofLead = proofs.findByLeadId(confirmation.getBinding().leadId());
-        return ofLead.stream().anyMatch(OwnerProof::isPaper) && ofLead.stream()
-                .filter(proof -> confirmation.getUserId().equals(proof.getUserId()))
-                .filter(proof -> proof.getOwnerCheck() != OwnerCheckState.REQUIRED)
-                .max(Comparator.comparing(OwnerProof::getOwnerCheckAt).thenComparing(OwnerProof::getId))
-                .map(proof -> proof.getOwnerCheck() != OwnerCheckState.REFUSED).orElse(true);
     }
 
     /**
