@@ -95,6 +95,8 @@ class LandlordRequestBodiesApiTest extends LandlordApiTestBase {
 				"leadSentBy", "basis", "expectedVersion")));
 		bodies.add(new CheckBody("/paper-check/cancellation", cancellation(evidenceOfCheck, 99, 99), List.of("proofId",
 				"landlordVersion", "basis", "expectedVersion")));
+		bodies.add(new CheckBody("/paper-check/old-confirmations", oldConfirmations(evidenceOfCheck, "AGREED"), List.of("proofId",
+				"answer", "confirmedBy", "method", "contactedAt", "leadSentBy", "questionVersion", "basis")));
 		return bodies;
 	}
 
@@ -102,7 +104,7 @@ class LandlordRequestBodiesApiTest extends LandlordApiTestBase {
 		return api.post(manager, base(passed.leadId()) + check.path(), body);
 	}
 
-	/** The good body is read to its end: only its versions are wrong, or nothing was accepted that it could cancel. */
+	/** The good body is read to its end: only its versions are wrong, or there is nothing it could cancel or answer about. */
 	private void assertRead(CheckBody check, Map<String, Object> body) throws Exception {
 		assertEquals(409, checked(check, body).status(), check.path());
 	}

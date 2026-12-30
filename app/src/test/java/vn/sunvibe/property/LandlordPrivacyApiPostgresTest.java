@@ -514,6 +514,42 @@ class LandlordPrivacyApiPostgresTest extends LandlordApiTestBase {
 		assertNoValueLeft();
 	}
 
+	/** What a landlord said about the accounts that confirmed before, and what the checker noted of it: only the check shows it. */
+	@Test
+	void oldConfirmations_leaveNoValue() throws Exception {
+		String phone = phone();
+		Passed passed = house(unique("Privacy Old Confirmations"));
+		String lead = passed.leadId();
+		TestUser account = owner();
+		Issued issued = onAccountPath(() -> proved(passed, account));
+		assertFoundIn("The landlord said: " + NOTE, NOTE);
+		SurveyApiTestSupport.ok(sent(lead, phone));
+		Map<String, Object> yes = noted(oldConfirmations(proofInForce(lead), "AGREED"));
+
+		TestUser worker = staff("Privacy Answer Worker", "SALES_MANAGER");
+		workedOn(lead, worker);
+		refused("a worker answers", 403, answerOldConfirmations(worker, lead, yes));
+		whileLogFails("PAPER_CHECK_DENIED", () -> {
+			TestUser another = staff("Privacy Answer Another", "SALES_MANAGER");
+			workedOn(lead, another);
+			refused("the log row fails", 403, answerOldConfirmations(another, lead, yes));
+			return null;
+		});
+		refused("an unknown field", 400, answerOldConfirmations(manager, lead, with(yes, "note", NOTE + phone)));
+		refused("a number as a value", 400, answerOldConfirmations(manager, lead, with(yes, "confirmedBy", phone)));
+		refused("a number in the note", 400, answerOldConfirmations(manager, lead, with(yes, "basis", NOTE + " 079000000000")));
+		refused("a call to nobody", 400, answerOldConfirmations(manager, lead, with(yes, "method", "CALL")));
+		done(answerOldConfirmations(manager, lead, yes));
+		refused("nothing to answer about", 409, answerOldConfirmations(manager, lead, yes));
+		refused("a try in vain", 404, withdraw(account, issued.requestId(), passwordOf(account)));
+		done(answerOldConfirmations(manager, lead, noted(oldConfirmations(proofInForce(lead), "NOT_AGREED"))));
+		done(answerOldConfirmations(manager, lead, noted(oldConfirmations(proofInForce(lead), "IN_DOUBT"))));
+
+		done(block(sale, lead));
+		done(withdrawals(manager, lead));
+		assertNoValueLeft();
+	}
+
 	/** An account that had confirmed the lead stops its result: neither its command nor what staff read after it names the landlord. */
 	@Test
 	void accountsStop_leavesNoValue() throws Exception {

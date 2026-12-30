@@ -148,6 +148,8 @@ abstract class IntakeApiTestBase extends MediaApiTestBase {
 				+ goneCase + ")");
 		jdbc.update("delete from inventory_duplicate_cases where " + goneCase);
 		jdbc.update("update inventory_intakes set status = 'ABANDONED', proof_id = null where id in " + gone);
+		jdbc.update("delete from inventory_old_confirmation_answers where proof_id in (select id from inventory_owner_proofs where"
+				+ " intake_id in " + gone + ")");
 		jdbc.update("delete from inventory_owner_proofs where intake_id in " + gone);
 		jdbc.update("delete from inventory_owner_requests where intake_id in " + gone);
 		jdbc.update("delete from inventory_intakes where " + goneLead);

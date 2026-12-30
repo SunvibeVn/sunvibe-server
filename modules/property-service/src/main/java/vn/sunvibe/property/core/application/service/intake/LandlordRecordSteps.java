@@ -205,7 +205,10 @@ public class LandlordRecordSteps {
                 null, basis, check, null, now));
     }
 
-    /** The landlord said that staff sent this lead: kept once, and not again when an earlier check of the lead heard it (PL-16). */
+    /**
+     * The landlord said that staff sent this lead: kept once, and not again when an earlier check of the lead or an answer
+     * about old confirmations heard it (property-create PL-16).
+     */
     void leadSentByStaff(LandlordParty party, String basis, String leadId, String userId, Instant now) {
         if (!parties.leadPhoneMarks(leadId).staffSentLead()) {
             recordDecision(party.getId(), LandlordPartyHistoryType.LEAD_SENT_BY_STAFF, leadId, basis, userId, now);

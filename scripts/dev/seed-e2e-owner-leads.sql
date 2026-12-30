@@ -290,6 +290,8 @@ DELETE FROM inventory_unit_mappings WHERE intake_id IN (SELECT id FROM seed_inta
 DELETE FROM inventory_access_logs WHERE lead_id IN (SELECT id FROM seed_leads);
 DELETE FROM inventory_owner_withdrawals WHERE intake_id IN (SELECT id FROM seed_intake_rows);
 UPDATE inventory_intakes SET status = 'ABANDONED', proof_id = NULL WHERE id IN (SELECT id FROM seed_intake_rows);
+DELETE FROM inventory_old_confirmation_answers
+    WHERE proof_id IN (SELECT id FROM inventory_owner_proofs WHERE intake_id IN (SELECT id FROM seed_intake_rows));
 DELETE FROM inventory_owner_proofs WHERE intake_id IN (SELECT id FROM seed_intake_rows);
 DELETE FROM inventory_owner_requests WHERE intake_id IN (SELECT id FROM seed_intake_rows);
 DELETE FROM inventory_intakes WHERE id IN (SELECT id FROM seed_intake_rows);

@@ -78,8 +78,9 @@ Each line has to be true, with its evidence in the record:
    | `ACQUISITION_WORK_NOTICE_ENABLED` | `false` | `false` | step 5 of section 9 |
 
    `AUTH_TERMS_ALLOW_DRAFT` and the web app's `NEXT_PUBLIC_AUTH_ALLOW_DRAFT_LEGAL` are never set in production.
-8. The owner has read the twenty-one migrations of the landlord record (C3 names them) and the record holds the date: that
-   read is due before the first real data (SV-353).
+8. The owner has read the twenty-two migrations of the landlord record (C3 names them) and the record holds the date: that
+   read is due before the first real data (SV-353). `V202612301900` was pushed on the read of the hub session, to which the
+   owner left that decision (2026-12-30); the owner's own read of it is still due here.
 9. **PostgreSQL logs an error with its message alone.** `docker/test-env/compose.yaml` starts it with
    `log_error_verbosity=terse`, `log_min_error_statement=panic` and `log_parameter_max_length_on_error=0`: no detail line,
    statement or parameter. A database run elsewhere gets the same three for the whole server, logs to stderr only (`terse`
@@ -312,15 +313,19 @@ on this database again. Fix forward; never put a `NOT NULL` back on `properties`
 ### C3. Before the migrations of the landlord record (SV-353)
 
 Only for a database that already holds rows; on an empty one these files meet none. They are the eighteen files from
-`create_landlord_parties` to `index_inventory_access_logs_landlord_user`, and three later ones that only add constraints:
-`add_landlord_parties_forgotten_check`, `add_inventory_owner_proofs_end_checks` and `validate_landlord_end_checks`. Their
-heads say what each one locks. Tests ran them on throw-away PostgreSQL 17 databases; nothing here ran on a production host.
+`create_landlord_parties` to `index_inventory_access_logs_landlord_user`, three later ones that only add constraints:
+`add_landlord_parties_forgotten_check`, `add_inventory_owner_proofs_end_checks` and `validate_landlord_end_checks`, and
+`create_inventory_old_confirmation_answers`, which makes one new table. Their heads say what each one locks. Tests ran them on
+throw-away PostgreSQL 17 databases; nothing here ran on a production host.
 
 Which script runs before the start depends on the database. Without the table `landlord_parties` the eighteen are still to
 come: `landlord-schema-preflight.sql`, as below. With that table and without the constraint
-`chk_landlord_parties_forgotten_empty` only the three are: `landlord-path-status.sql`, and its lines
+`chk_landlord_parties_forgotten_empty` the three and the new table are: `landlord-path-status.sql`, and its lines
 `forgotten_with_a_value`, `corrected_not_voided` and `typed_value_alone` have to say 0, or the third file fails and the start
-ends. Another number goes to the hub; nothing is repaired by hand.
+ends. Another number goes to the hub; nothing is repaired by hand. With that constraint only the new table is still to come,
+and no count is needed before it: it reads no row, waits at most 5 seconds for whoever writes evidence, and can be made while
+the nightly backup runs. A start that also brings `add_brokerage_agreement_owner_party` (E05-S12) cannot: that file needs
+`brokerage_agreements` alone for a moment, so step 2 holds for it.
 
 1. **Before.** Where the database holds real data, the owner has read the files that are to come and the record holds the date;
    otherwise stop here (SV-353). Then `q landlord-schema-preflight.sql` and keep the output. A line `STOP from 100000`
@@ -406,6 +411,11 @@ line's name; nothing is repaired by hand. Two of these lines are about whose hom
 Nobody writes an owner, an `OWNER` row or a `proof_id` by hand to bring them to 0: the row that is wrong is the evidence
 of what went wrong.
 
+**Once a month, while it is on.** `q landlord-path-status.sql`. When `leads_tried_after_a_yes_45_days` is above 0, the same person
+runs `q leads-tried-after-a-yes.sql` and gives its answer to one ADMIN as a file. The ADMIN opens the check of each lead on it;
+a lead they had a part in answers 403, or shows no `accountConfirmations`, and goes to another checker who had none. Then the
+file is deleted. The list goes into no ticket, chat or log.
+
 **In an incident.** `false` and a restart is the first step. After it nobody records new evidence, while checks,
 cancellations, withdrawals and reads go on. An intake that is on paper stays on paper, and nothing is deleted.
 
@@ -413,8 +423,10 @@ cancellations, withdrawals and reads go on. An intake that is on paper stays on 
 was closed, its requirement changed, there is a newer survey or one is asked for, or a photo of the survey is lost), discards
 landlord records that nobody uses, and 30 days after the end of a record or of evidence erases its name and phone.
 
-- What it erases does not come back, but from a backup of before that night: then a later run erases it again, up to 30 days after
-  the restore. Evidence that it ended and a record that it discarded do not come back either: the paper is recorded once more.
+- What it erases does not come back, but from a backup of before that night. When that backup already holds the end of the
+  evidence or the record, a later run erases it again, up to 30 days after the restore; a refusal, a cancellation or a withdrawal
+  that came after the backup has to be repeated first (section 10). Evidence that it ended and a record that it discarded do not
+  come back either: the paper is recorded once more.
 - Turning the paper path or the intake off does not stop it.
 - `PROPERTY_INTAKE_LANDLORD_CLEANUP_CRON=-` and a restart do. The default is back when the variable is gone and the API
   restarted.
@@ -1680,7 +1692,21 @@ dumps. `$F` and `$T` are those of the comparison above.
    changed it because it was stolen needs a reset. An account locked, a role revoked or data deleted since then: repeat
    those acts from what people and the logs still know. A confirmation request to an owner that was used, declined or
    voided since then is open again until its 7 days end: whoever sent it checks it. An outbox row may be delivered a second
-   time (its consumers allow that, section 11).
+   time (its consumers allow that, section 11). What a landlord on paper said about old confirmations since then is gone too,
+   so an earlier yes may hold again, and an account that could stop its home cannot. No log says which leads they are: the
+   query below lists every lead whose latest answer is a yes, the newest first. Its answer is handled as the monthly list of
+   C4: one ADMIN gets it as a file and opens the check of each lead, a lead they had a part in goes to another checker who had
+   none, then the file is deleted, and it goes into no ticket, chat or log. They ask the colleagues who checked in that time.
+   Only where a no or a doubt was heard since do they store it again: a doubt needs no call, a no needs a new one. When
+   nobody remembers, they store a doubt: the accounts count again until an independent checker has asked the landlord once
+   more.
+
+   ```sql
+   SELECT lead_id, recorded_at FROM (
+       SELECT DISTINCT ON (lead_id) lead_id, answer, recorded_at FROM inventory_old_confirmation_answers
+       ORDER BY lead_id, recorded_at DESC, id DESC) latest
+   WHERE answer = 'AGREED' ORDER BY recorded_at DESC;
+   ```
 
 **The first staff account (owner decision OD-3; test environment only).** After the owner signs up on
 `https://test.sunvibe.vn`:

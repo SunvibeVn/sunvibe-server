@@ -200,7 +200,8 @@ class IntakeSwitchesApiTest {
 			addEvidence(lead, records);
 			body.with(lead);
 		} finally {
-			for (String table : List.of("inventory_owner_withdrawals", "inventory_owner_proofs", "inventory_intakes")) {
+			for (String table : List.of("inventory_old_confirmation_answers", "inventory_owner_withdrawals",
+					"inventory_owner_proofs", "inventory_intakes")) {
 				jdbc.update("delete from " + table + " where lead_id = ?", lead);
 			}
 			SurveyApiTestSupport.deleteSurveyRows(jdbc, List.of(lead));
@@ -265,6 +266,23 @@ class IntakeSwitchesApiTest {
 				assertEquals(404, answer.status(), path.getKey());
 				assertEquals("NOT_FOUND", answer.body().path("code").asString(), path.getKey());
 			}
+		});
+	}
+
+	/** The landlord's answer about old confirmations comes with the check of the evidence, and waits with it. */
+	@Test
+	void answer_intakeOff_404() throws Exception {
+		inEvidence(lead -> {
+			String proof = jdbc.queryForObject("select id from inventory_owner_proofs where lead_id = ? and party_id is not null",
+					String.class, lead);
+
+			Result answer = api.post(manager, "/api/v1/staff/owner-leads/" + lead + "/inventory-intake/paper-check/old-confirmations",
+					LandlordApiTestBase.oldConfirmations(proof, "IN_DOUBT"));
+
+			assertEquals(404, answer.status(), answer.rawBody());
+			assertEquals("NOT_FOUND", answer.body().path("code").asString());
+			assertEquals(0, jdbc.queryForObject("select count(*) from inventory_old_confirmation_answers where lead_id = ?",
+					Integer.class, lead));
 		});
 	}
 

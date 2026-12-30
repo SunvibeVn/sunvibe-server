@@ -9,8 +9,12 @@ import java.nio.file.Path;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
@@ -29,20 +33,29 @@ import vn.sunvibe.survey.PassedRevisionFixture.Passed;
 class LandlordPathStatusScriptPostgresTest extends LandlordApiTestBase {
 
 	private static final Path SCRIPT = Path.of("..", "scripts", "ops", "landlord-path-status.sql");
+	/** What a number above 0 of the leads that were tried in vain sends its reader to. */
+	private static final Path LEADS_TRIED = Path.of("..", "scripts", "ops", "leads-tried-after-a-yes.sql");
+	private static final String TRIED = "leads_tried_after_a_yes_45_days";
+	private static final String ANSWERS = "old_confirmation_answers_by_month_";
+	private static final ZoneId VIETNAM = ZoneId.of("Asia/Ho_Chi_Minh");
 	private static final List<String> CHECKS = List.of("landlord_records", "paper_proofs", "properties_without_user_owner",
 			"withdrawal_notices_unsent", "completed_on_paper_not_accepted", "properties_without_a_known_owner",
 			"completed_with_another_owner", "evidence_in_force_on_discarded_record",
 			"evidence_with_more_stops_than_its_record", "deleted_staff_accounts_with_a_role", "landlord_phone_held_and_pending",
 			"forgotten_with_a_value", "corrected_not_voided", "typed_value_alone", "verified_owner_of_a_record_in_recheck",
 			"stops_without_their_history_row", "unused_records_not_discarded", "contact_kept_over_31_days",
-			"live_evidence_without_its_phone", "accepted_call_before_a_decline", "constraints_not_validated", "rows_properties",
-			"rows_property_ownerships", "rows_inventory_owner_proofs", "rows_inventory_access_logs");
+			"live_evidence_without_its_phone", "accepted_call_before_a_decline", TRIED, "constraints_not_validated",
+			"rows_properties", "rows_property_ownerships", "rows_inventory_owner_proofs", "rows_inventory_access_logs",
+			ANSWERS + "agreed", ANSWERS + "not_agreed", ANSWERS + "in_doubt");
 	/** The lines that only say how large a table is: nearly every row of a test moves one. */
 	private static final String SIZE = "rows_";
 	private static final String KEPT = "contact_kept_over_31_days";
 	/** Around the 31 days, by more than two clocks can differ. */
 	private static final Duration TOO_LONG = Duration.ofDays(31).plusMinutes(5);
 	private static final Duration NOT_YET = Duration.ofDays(31).minusMinutes(5);
+	/** Around the 45 days in which a try after a yes counts. */
+	private static final Duration TRY_COUNTS = Duration.ofDays(44);
+	private static final Duration TRY_TOO_OLD = Duration.ofDays(46);
 	/** The migrated database every test database is copied from; it holds no row of a test. */
 	private static final String MIGRATED = "sunvibe_template";
 	private static final String EMPTY = "landlord_path_empty";
@@ -68,21 +81,29 @@ class LandlordPathStatusScriptPostgresTest extends LandlordApiTestBase {
 		return result;
 	}
 
+	/** The lines that this script prints, each as its fields. */
+	private List<String[]> printed(Path script, String databaseName) throws Exception {
+		assertTrue(Files.isRegularFile(script), "script missing: " + script.toAbsolutePath().normalize());
+		String copy = "/tmp/" + script.getFileName();
+		database.container().copyFileToContainer(MountableFile.forHostPath(script), copy);
+		return inContainer("psql", "-X", "-U", database.container().getUsername(), "-d", databaseName, "-f", copy).getStdout()
+				.lines().map(line -> line.split("\\|", -1)).toList();
+	}
+
 	/** The value of each check, in the order printed; each line is check, value and what is expected. */
 	private Map<String, Integer> counts(String databaseName) throws Exception {
-		assertTrue(Files.isRegularFile(SCRIPT), "script missing: " + SCRIPT.toAbsolutePath().normalize());
-		String copy = "/tmp/" + SCRIPT.getFileName();
-		database.container().copyFileToContainer(MountableFile.forHostPath(SCRIPT), copy);
-		String output = inContainer("psql", "-X", "-U", database.container().getUsername(), "-d", databaseName, "-f", copy)
-				.getStdout();
+		return counts(databaseName, CHECKS);
+	}
+
+	private Map<String, Integer> counts(String databaseName, List<String> checks) throws Exception {
 		Map<String, Integer> counts = new LinkedHashMap<>();
-		for (String line : output.lines().toList()) {
-			String[] fields = line.split("\\|", -1);
+		for (String[] fields : printed(SCRIPT, databaseName)) {
+			String line = String.join("|", fields);
 			assertEquals(3, fields.length, line);
 			assertFalse(fields[2].isBlank(), line);
 			counts.put(fields[0], Integer.valueOf(fields[1]));
 		}
-		assertEquals(CHECKS, List.copyOf(counts.keySet()));
+		assertEquals(checks, List.copyOf(counts.keySet()));
 		return counts;
 	}
 
@@ -94,6 +115,23 @@ class LandlordPathStatusScriptPostgresTest extends LandlordApiTestBase {
 			assertEquals(List.of(0), counts(EMPTY).values().stream().distinct().toList());
 		} finally {
 			inContainer("dropdb", "-U", user, EMPTY);
+		}
+	}
+
+	/** The runbook runs it before a start as well, on a database that does not have the table of the answers yet. */
+	@Test
+	void script_beforeTheTableOfTheAnswers_countsTheRest() throws Exception {
+		String user = database.container().getUsername();
+		String older = EMPTY + "_older";
+		inContainer("createdb", "-U", user, "-T", MIGRATED, older);
+		try {
+			inContainer("psql", "-X", "-U", user, "-d", older, "-c", "drop table inventory_old_confirmation_answers");
+
+			Map<String, Integer> counts = counts(older, CHECKS.stream().filter(check -> !check.startsWith(ANSWERS)).toList());
+
+			assertEquals(List.of(0), counts.values().stream().distinct().toList());
+		} finally {
+			inContainer("dropdb", "-U", user, older);
 		}
 	}
 
@@ -220,6 +258,8 @@ class LandlordPathStatusScriptPostgresTest extends LandlordApiTestBase {
 		countsEvidenceKeptTooLong();
 		countsLiveEvidenceWithoutItsPhone();
 		countsCallsBeforeADecline();
+		countsAnswersOfLastMonth();
+		countsLeadsTriedAfterAYes();
 		for (String table : List.of("landlord_parties", "inventory_owner_proofs", "property_ownerships", "properties")) {
 			assertCounted("constraints_not_validated", "alter table " + table + " %s",
 					"add constraint chk_of_this_test check (true) not valid", "drop constraint chk_of_this_test");
@@ -356,6 +396,62 @@ class LandlordPathStatusScriptPostgresTest extends LandlordApiTestBase {
 		counted.merge(check, -1, Integer::sum);
 		paper.cancel(proof, Instant.now());
 		assertEquals(counted, countsOfCases());
+	}
+
+	/** One run a month reads each month whole: the one before this month, as the calendar of Vietnam has it. */
+	private void countsAnswersOfLastMonth() throws Exception {
+		PaperOwnerFixture paper = paperOwners();
+		String proof = paper.waiting(intakeId(selectedHouse("Status Answers").leadId()), paper.record(recordPhone()));
+		LocalDate thisMonth = LocalDate.now(VIETNAM).withDayOfMonth(1);
+		Instant end = thisMonth.atStartOfDay(VIETNAM).toInstant();
+		Instant start = thisMonth.minusMonths(1).atStartOfDay(VIETNAM).toInstant();
+		for (String answer : List.of("AGREED", "NOT_AGREED", "IN_DOUBT")) {
+			List<String> line = List.of(ANSWERS + answer.toLowerCase(Locale.ROOT));
+			assertMoves(line, () -> paper.oldConfirmations(proof, answer, start));
+			assertMoves(line, () -> paper.oldConfirmations(proof, answer, end.minusSeconds(1)));
+			assertMoves(List.of(), () -> paper.oldConfirmations(proof, answer, start.minusSeconds(1)));
+			assertMoves(List.of(), () -> paper.oldConfirmations(proof, answer, end));
+		}
+	}
+
+	/** Leads, not tries, and no other event. */
+	private void countsLeadsTriedAfterAYes() throws Exception {
+		PaperOwnerFixture paper = paperOwners();
+		String intake = intakeId(selectedHouse("Status Tried").leadId());
+		assertMoves(List.of(), () -> paper.triedInVain(intake, Instant.now().minus(TRY_TOO_OLD)));
+		assertMoves(List.of(TRIED), () -> paper.triedInVain(intake, Instant.now().minus(TRY_COUNTS)));
+		assertMoves(List.of(), () -> paper.triedInVain(intake, Instant.now()));
+		String withdrawn = intakeId(selectedHouse("Status Not Tried").leadId());
+		assertMoves(List.of(), () -> jdbc.update("insert into inventory_intake_events (intake_id, action, occurred_at) values"
+				+ " (?, 'OWNER_WITHDRAWN', ?)", withdrawn, Timestamp.from(Instant.now())));
+	}
+
+	/** Its reader hands the list to one ADMIN: a lead, its last try and the last answer, and nobody's id. */
+	@Test
+	void leadsTried_ids_onlyThose() throws Exception {
+		PaperOwnerFixture paper = paperOwners();
+		Passed tried = selectedHouse("Leads Tried");
+		Passed tooOld = selectedHouse("Leads Tried Long Ago");
+		Instant yes = Instant.parse("2026-11-20T18:30:00Z");
+		Instant lastTry = Instant.now().minus(TRY_COUNTS);
+		for (Passed lead : List.of(tried, tooOld)) {
+			String proof = paper.waiting(intakeId(lead.leadId()), paper.record(recordPhone()));
+			paper.oldConfirmations(proof, "NOT_AGREED", yes.minusSeconds(60));
+			paper.oldConfirmations(proof, "AGREED", yes);
+			paper.triedInVain(intakeId(lead.leadId()), Instant.now().minus(TRY_TOO_OLD));
+		}
+		paper.triedInVain(intakeId(tried.leadId()), lastTry.minusSeconds(3600));
+		paper.triedInVain(intakeId(tried.leadId()), lastTry);
+
+		List<List<String>> lines = printed(LEADS_TRIED, database.name()).stream().map(List::of).toList();
+
+		assertEquals(List.of(List.of(tried.leadId(), inVietnam(lastTry), "AGREED", "2026-11-21 01:30")),
+				lines.stream().filter(line -> List.of(tried.leadId(), tooOld.leadId()).contains(line.getFirst())).toList());
+		assertEquals(counts(database.name()).get(TRIED), lines.size());
+	}
+
+	private static String inVietnam(Instant time) {
+		return DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(VIETNAM).format(time);
 	}
 
 	/** The owner of a home without an account is its one landlord record whose OWNER row is valid today. */

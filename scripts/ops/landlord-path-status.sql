@@ -121,6 +121,12 @@ UNION ALL SELECT 'accepted_call_before_a_decline', count(*)::text, '0, else PL-3
       AND EXISTS (SELECT 1 FROM inventory_owner_requests q
                   JOIN inventory_intakes i ON i.id = q.intake_id
                   WHERE i.lead_id = p.lead_id AND q.declined_at > p.confirmed_at)
+-- An account without a say any more got a 404 when it withdrew (PL-49); 45 days, so that a monthly run misses none
+UNION ALL SELECT 'leads_tried_after_a_yes_45_days', count(DISTINCT i.lead_id)::text,
+    'known number; above 0 run leads-tried-after-a-yes.sql'
+    FROM inventory_intake_events e
+    JOIN inventory_intakes i ON i.id = e.intake_id
+    WHERE e.action = 'OWNER_WITHDRAWAL_NOT_COUNTED' AND e.occurred_at >= now() - interval '45 days'
 UNION ALL SELECT 'constraints_not_validated', count(*)::text, 'STOP unless 0'
     FROM pg_constraint
     WHERE NOT convalidated AND conrelid IN ('landlord_parties'::regclass, 'inventory_owner_proofs'::regclass,
@@ -130,5 +136,24 @@ UNION ALL SELECT 'rows_properties', count(*)::text, 'known number, below 100000'
 UNION ALL SELECT 'rows_property_ownerships', count(*)::text, 'known number, below 100000' FROM property_ownerships
 UNION ALL SELECT 'rows_inventory_owner_proofs', count(*)::text, 'known number, below 100000' FROM inventory_owner_proofs
 UNION ALL SELECT 'rows_inventory_access_logs', count(*)::text, 'known number, below 100000' FROM inventory_access_logs;
+
+-- What landlords answered about old confirmations (PL-49) in the month before this one, by Vietnam's calendar: a run each
+-- month reads every month once and whole. Left out on a database that does not have the table yet
+SELECT to_regclass('inventory_old_confirmation_answers') IS NOT NULL AS has_answers \gset
+\if :has_answers
+WITH bounds AS (
+    SELECT (this_month - interval '1 month') AT TIME ZONE 'Asia/Ho_Chi_Minh' AS first,
+           this_month AT TIME ZONE 'Asia/Ho_Chi_Minh' AS last
+    FROM (SELECT date_trunc('month', now() AT TIME ZONE 'Asia/Ho_Chi_Minh') AS this_month) today),
+answers AS (
+    SELECT a.answer FROM inventory_old_confirmation_answers a, bounds b
+    WHERE a.recorded_at >= b.first AND a.recorded_at < b.last)
+SELECT 'old_confirmation_answers_by_month_agreed', count(*)::text, 'known number of last month, few'
+    FROM answers WHERE answer = 'AGREED'
+UNION ALL SELECT 'old_confirmation_answers_by_month_not_agreed', count(*)::text, 'known number of last month, few'
+    FROM answers WHERE answer = 'NOT_AGREED'
+UNION ALL SELECT 'old_confirmation_answers_by_month_in_doubt', count(*)::text, 'known number of last month, few'
+    FROM answers WHERE answer = 'IN_DOUBT';
+\endif
 
 ROLLBACK;
