@@ -74,6 +74,18 @@ class OldConfirmationAnswerRulesApiPostgresTest extends OldConfirmationApiTestBa
 		notHeard(account);
 	}
 
+	/** Staff recorded after the call that the landlord wants to stop, so the landlord is asked again. */
+	@Test
+	void yes_staffWithdrawalAfterTheCall_400() throws Exception {
+		String lead = completedOnPaper("Yes Staff After The Call").leadId();
+		Map<String, Object> before = oldConfirmations(latestEvidence(lead), "AGREED");
+		homeWithdrawn(sale, lead);
+
+		notEnough(lead, before, "contactedAt");
+
+		yes(lead);
+	}
+
 	/** Nobody's word takes the place of the meeting, also not the landlord's that the account is their own. */
 	@Test
 	void yes_managerChecked_needsAMeeting() throws Exception {
