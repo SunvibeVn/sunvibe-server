@@ -368,6 +368,8 @@ look at it before a deploy as well: it is `false` until the conditions hold.
 - `q landlord-schema-preflight.sql`: `staff_without_phone` is 0, and an ADMIN entered each of these phones or its holder
   verified it (step 4 of C3).
 - The staff phone read of section 7 was done on this database.
+- Two people at least hold SALES_MANAGER or ADMIN and work no leads. Three where duplicate cases are common: a lead that waits
+  behind another one of the same home needs a check by somebody who had no part in either.
 - No server and no web app from before the paper path can come back: "Before an older server" below.
 - The owner's list for this switch is complete.
 - `q landlord-path-status.sql`: each line `STOP unless 0` says 0, and before the first time `landlord_records`,
@@ -406,10 +408,12 @@ of what went wrong.
 **In an incident.** `false` and a restart is the first step. After it nobody records new evidence, while checks,
 cancellations, withdrawals and reads go on. An intake that is on paper stays on paper, and nothing is deleted.
 
-**The nightly clean-up.** At 04:15 in Vietnam the API ends evidence whose survey no longer counts, discards landlord records
-that nobody uses, and 30 days after the end of a record or of evidence erases its name and phone.
+**The nightly clean-up.** At 04:15 in Vietnam the API ends evidence that waits although its source no longer counts (the lead
+was closed, its requirement changed, or there is a newer survey), discards landlord records that nobody uses, and 30 days after
+the end of a record or of evidence erases its name and phone.
 
-- What it erases does not come back, but from a backup of before that night.
+- What it erases does not come back, but from a backup of before that night; the next run erases it again. Evidence that it ended
+  and a record that it discarded do not come back either: the paper is recorded once more.
 - Turning the paper path or the intake off does not stop it.
 - `PROPERTY_INTAKE_LANDLORD_CLEANUP_CRON=-` and a restart do. The default is back when the variable is gone and the API
   restarted.

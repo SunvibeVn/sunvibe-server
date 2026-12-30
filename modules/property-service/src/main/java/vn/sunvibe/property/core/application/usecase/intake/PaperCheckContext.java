@@ -177,8 +177,8 @@ public record PaperCheckContext(
      * @param otherOpenLeadsOfPhone         the other open leads of the lead's phone that the caller can see
      * @param otherOwnersOnPhone            those whose live proof or result names another owner
      * @param evidencesOnLead               how often evidence was recorded on this lead
-     * @param numbersOnLead                 how many different landlord's phones that evidence had at least: one whose phone was
-     *                                      erased counts by its landlord record
+     * @param numbersOnLead                 how many different landlord's phones that evidence had, as far as is still known: a
+     *                                      record whose own phone was erased counts as one more
      * @param staffPhonesRefusedOnLead      how often a phone that somebody gave on this lead was refused as a staff phone
      * @param discardedRecordsWithPhone     records nobody used that had this landlord's phone
      * @param otherIntakesWithFileReference other intakes with evidence of the same paper file
@@ -186,8 +186,10 @@ public record PaperCheckContext(
     @Schema(name = "PaperCheckSignals")
     public record Signals(long recordProofs, long recordRefusals, long recorderProofs, long recorderRefusals,
                           long otherOpenLeadsOfPhone, long otherOwnersOnPhone, long evidencesOnLead,
-                          @Schema(description = "How many different landlord's phones the evidence recorded on this lead had, at "
-                                  + "least: evidence whose phone was erased after its time counts by its landlord record")
+                          @Schema(description = "How many different landlord's phones the evidence recorded on this lead had, as "
+                                  + "far as is still known: evidence whose typed phone is gone counts by the phone of its landlord "
+                                  + "record, and a record whose own phone was erased counts as one more, also when the same phone was "
+                                  + "given again")
                           long numbersOnLead,
                           long staffPhonesRefusedOnLead, long discardedRecordsWithPhone, long otherIntakesWithFileReference) {
     }

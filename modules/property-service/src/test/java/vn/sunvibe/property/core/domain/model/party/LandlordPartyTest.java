@@ -173,13 +173,15 @@ class LandlordPartyTest {
     @Test
     void forgotten_discardedRecord_erasesEveryValue() {
         LandlordParty stored = LandlordParty.load(ID, NAME, PHONE, LandlordPartyState.STOPPED, 2, null, null, "Landlord Two",
-                "+84900000002", CREATOR, CREATOR, CREATOR, CREATOR, CREATOR, NOW, null, 5L, NOW, NOW);
+                "+84900000002", CREATOR, COLLEAGUE, MANAGER, CREATOR, CREATOR, NOW, null, 5L, NOW, NOW);
 
         LandlordParty forgotten = stored.forgotten(LATER);
 
         assertEquals(List.of(), Stream.of(forgotten.getFullName(), forgotten.getPhone(), forgotten.getPendingName(),
-                forgotten.getPendingPhone(), forgotten.getNameByUserId(), forgotten.getPhoneByUserId(),
-                forgotten.getPendingNameByUserId(), forgotten.getPendingPhoneByUserId()).filter(Objects::nonNull).toList());
+                forgotten.getPendingPhone(), forgotten.getPendingNameByUserId(), forgotten.getPendingPhoneByUserId())
+                .filter(Objects::nonNull).toList());
+        assertEquals(COLLEAGUE, forgotten.getNameByUserId());
+        assertEquals(MANAGER, forgotten.getPhoneByUserId());
         assertEquals(LATER, forgotten.getForgottenAt());
         assertEquals(NOW, forgotten.getDiscardedAt());
         assertEquals(LandlordPartyState.STOPPED, forgotten.getState());

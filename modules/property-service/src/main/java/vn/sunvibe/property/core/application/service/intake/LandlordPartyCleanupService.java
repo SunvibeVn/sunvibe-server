@@ -34,6 +34,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /**
@@ -43,6 +44,9 @@ import java.util.stream.Collectors;
  * nobody uses; records to forget; evidence that is over. Each lead or row has a transaction of its own, which asks everything
  * again under its lock, so runs may overlap and one row that fails keeps no other from its turn. The look is a transaction that
  * has ended by then: the first read of the lead in the one that writes is its lock.
+ * <p>
+ * Other jobs wait for the thread of this one, so all of it is bounded: a pass in time and in what it changes, and each
+ * transaction, the looks too, as a command is.
  */
 @Slf4j
 @Service
@@ -79,13 +83,14 @@ public class LandlordPartyCleanupService implements LandlordPartyCleanupUseCase 
                                        LandlordPartyDomainRepository parties,
                                        @Value("${app.property.intake.landlord-cleanup.keep-days:30}") int keepDays,
                                        @Value("${app.property.intake.landlord-cleanup.max-changed:2000}") int maxChanged,
-                                       @Value("${app.property.intake.landlord-cleanup.max-time:2m}") Duration maxTime) {
+                                       @Value("${app.property.intake.landlord-cleanup.max-time:15s}") Duration maxTime) {
         if (keepDays < 1) {
             throw new IllegalArgumentException("app.property.intake.landlord-cleanup.keep-days is 1 or more.");
         }
         this.commands = commands;
         this.looks = new TransactionTemplate(transactionManager);
         this.looks.setReadOnly(true);
+        this.looks.setTimeout(lockWaits.boundSeconds());
         this.lockWaits = lockWaits;
         this.support = support;
         this.liveProofs = liveProofs;
@@ -152,12 +157,29 @@ public class LandlordPartyCleanupService implements LandlordPartyCleanupUseCase 
     public Result run() {
         Sums sums = new Sums();
         pass("evidence that waits", this::leadsDue, this::endWaiting, sums);
-        pass("unused records", after -> Page.of(parties.findUnused(after, PAGE)), this::discard, sums);
-        pass("records to forget", after -> Page.of(parties.findToForget(lastEnd(IntakeCommandSupport.now()), after, PAGE)),
+        pass("unused records", each(after -> parties.findUnused(after, PAGE)), this::discard, sums);
+        pass("records to forget", each(after -> parties.findToForget(lastEnd(IntakeCommandSupport.now()), after, PAGE)),
                 this::forget, sums);
-        pass("evidence that is over", after -> Page.of(proofs.findOverWithTyped(lastEnd(IntakeCommandSupport.now()), after, PAGE)),
+        pass("evidence that is over", each(after -> proofs.findOverWithTyped(lastEnd(IntakeCommandSupport.now()), after, PAGE)),
                 this::clearOver, sums);
         return sums.result();
+    }
+
+    /** Finds the page after an id. What it goes on without it counts among the failures of its pass. */
+    private interface Look {
+        Page after(String id, Map<String, Integer> failures);
+    }
+
+    /** Each id that this read finds is due. */
+    private Look each(Function<String, List<String>> read) {
+        return (after, failures) -> Page.of(looked(() -> read.apply(after)));
+    }
+
+    private <T> T looked(Supplier<T> read) {
+        return looks.execute(status -> {
+            lockWaits.begin();
+            return read.get();
+        });
     }
 
     /** What ended by then has been kept for long enough. */
@@ -166,12 +188,12 @@ public class LandlordPartyCleanupService implements LandlordPartyCleanupUseCase 
     }
 
     /** A pass that cannot look ends, and the next one has its turn. The log names the kinds of failures and no row. */
-    private void pass(String name, Function<String, Page> look, Function<String, Change> handle, Sums sums) {
+    private void pass(String name, Look look, Function<String, Change> handle, Sums sums) {
         Map<String, Integer> failures = new TreeMap<>();
         try {
             goThrough(look, handle, sums, failures);
         } catch (RuntimeException e) {
-            failures.merge(e.getClass().getSimpleName(), 1, Integer::sum);
+            count(e, failures);
         }
         if (!failures.isEmpty()) {
             sums.failed += failures.values().stream().mapToInt(Integer::intValue).sum();
@@ -179,13 +201,16 @@ public class LandlordPartyCleanupService implements LandlordPartyCleanupUseCase 
         }
     }
 
-    private void goThrough(Function<String, Page> look, Function<String, Change> handle, Sums sums, Map<String, Integer> failures) {
+    private static void count(RuntimeException failure, Map<String, Integer> failures) {
+        failures.merge(failure.getClass().getSimpleName(), 1, Integer::sum);
+    }
+
+    private void goThrough(Look look, Function<String, Change> handle, Sums sums, Map<String, Integer> failures) {
         long began = System.nanoTime();
         int changed = 0;
         String after = START;
         while (after != null) {
-            String from = after;
-            Page page = looks.execute(status -> look.apply(from));
+            Page page = look.after(after, failures);
             for (String id : page.due()) {
                 if (changed >= maxChanged || isOver(began)) {
                     sums.more = true;
@@ -213,16 +238,32 @@ public class LandlordPartyCleanupService implements LandlordPartyCleanupUseCase 
         } catch (ChangeInProgressException | IntakeConflictException e) {
             return Change.HELD;
         } catch (RuntimeException e) {
-            failures.merge(e.getClass().getSimpleName(), 1, Integer::sum);
+            count(e, failures);
             return Change.NONE;
         }
     }
 
     // ==================== evidence that waits ====================
 
-    /** Of the leads of a page those with something to end or to erase, so nobody waits for a lead on which nothing is due. */
-    private Page leadsDue(String after) {
-        List<String> page = proofs.findLeadsWithWaitingPaper(after, PAGE);
+    /**
+     * A page of which one lead cannot be read is due as a whole: each has a turn of its own, and only that one fails. When the page
+     * waited in vain for a lock, each of its leads would too, so the pass ends.
+     */
+    private Page leadsDue(String after, Map<String, Integer> failures) {
+        List<String> page = looked(() -> proofs.findLeadsWithWaitingPaper(after, PAGE));
+        try {
+            return Page.of(looked(() -> dueAmong(page)), page);
+        } catch (RuntimeException e) {
+            if (lockWaits.isWaitEnded(e)) {
+                throw e;
+            }
+            count(e, failures);
+            return Page.of(page);
+        }
+    }
+
+    /** Those with something to end or to erase, so nobody waits for a lead on which nothing is due. */
+    private List<String> dueAmong(List<String> page) {
         List<OwnerProof> waiting = proofs.findByLeadIds(page).stream().filter(OwnerProof::waitsForCheck).toList();
         Set<String> withoutSource = liveProofs.rowsWithoutSource(
                 intakes.findByIds(waiting.stream().map(OwnerProof::getIntakeId).distinct().toList()));
@@ -230,7 +271,7 @@ public class LandlordPartyCleanupService implements LandlordPartyCleanupUseCase 
         Set<String> due = waiting.stream()
                 .filter(proof -> withoutSource.contains(proof.getIntakeId()) || toClear.contains(proof.getId()))
                 .map(proof -> proof.getBinding().leadId()).collect(Collectors.toCollection(TreeSet::new));
-        return Page.of(List.copyOf(due), page);
+        return List.copyOf(due);
     }
 
     /**

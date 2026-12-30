@@ -2,8 +2,11 @@ package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -11,10 +14,12 @@ import java.util.Map;
 import java.util.concurrent.Callable;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 
 import tools.jackson.databind.JsonNode;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
+import vn.sunvibe.property.core.application.usecase.intake.LandlordPartyCleanupUseCase;
 import vn.sunvibe.survey.PassedRevisionFixture.Passed;
 import vn.sunvibe.survey.SurveyApiTestSupport;
 
@@ -26,6 +31,9 @@ import vn.sunvibe.survey.SurveyApiTestSupport;
 class CaseHeldSideApiPostgresTest extends CaseAnswerApiTestBase {
 
 	private static final String NAME = "Trần Thị Bên Chờ";
+
+	@Autowired
+	private LandlordPartyCleanupUseCase cleanUp;
 
 	@Override
 	String phonePrefix() {
@@ -360,6 +368,15 @@ class CaseHeldSideApiPostgresTest extends CaseAnswerApiTestBase {
 			assertShutOut(caller, lead, context);
 		}
 		paper.withdraw(last, Instant.now());
+		for (TestUser caller : withAPart) {
+			assertShutOut(caller, lead, context);
+		}
+
+		// Thirty days after its end the record forgets the landlord, and not who worked on it
+		assertEquals(1, jdbc.update("update landlord_parties set discarded_at = ? where id = ?",
+				Timestamp.from(Instant.now().minus(Duration.ofDays(31))), refused));
+		cleanUp.run();
+		assertNotNull(party(refused).get("forgotten_at"));
 		for (TestUser caller : withAPart) {
 			assertShutOut(caller, lead, context);
 		}

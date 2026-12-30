@@ -109,15 +109,15 @@ public final class LandlordParty {
     }
 
     /**
-     * Some time after the discard its name and phone are erased, with who typed them (BR-23). That there was a record, what
-     * became of it and who made it stays.
+     * Some time after the discard its name and phone are erased (property-create BR-23). That there was a record, what became of
+     * it and which staff made it and typed its contact stays: a check of the other lead of a case asks for them (PL-47).
      */
     public LandlordParty forgotten(Instant now) {
         if (discardedAt == null || forgottenAt != null) {
             throw new IllegalStateException("Only a discarded landlord record is forgotten, and once.");
         }
-        return new LandlordParty(id, null, null, state, stops, null, null, null, null, createdByUserId, null, null, null, null,
-                discardedAt, now, version + 1, createdAt, now);
+        return new LandlordParty(id, null, null, state, stops, null, null, null, null, createdByUserId, nameByUserId,
+                phoneByUserId, null, null, discardedAt, now, version + 1, createdAt, now);
     }
 
     /**

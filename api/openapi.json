@@ -32433,7 +32433,7 @@
           "numbersOnLead" : {
             "type" : "integer",
             "format" : "int64",
-            "description" : "How many different landlord's phones the evidence recorded on this lead had, at least: evidence whose phone was erased after its time counts by its landlord record"
+            "description" : "How many different landlord's phones the evidence recorded on this lead had, as far as is still known: evidence whose typed phone is gone counts by the phone of its landlord record, and a record whose own phone was erased counts as one more, also when the same phone was given again"
           },
           "otherIntakesWithFileReference" : {
             "type" : "integer",

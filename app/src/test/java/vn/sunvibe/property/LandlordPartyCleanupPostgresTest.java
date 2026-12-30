@@ -42,6 +42,7 @@ import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
 import vn.sunvibe.property.core.application.service.intake.LandlordPartyCleanupService;
 import vn.sunvibe.property.core.application.usecase.intake.LandlordPartyCleanupUseCase;
+import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 import vn.sunvibe.shared.transaction.CommandTransaction;
 import vn.sunvibe.shared.transaction.PostgresLockWaitAdapter;
 import vn.sunvibe.survey.PassedRevisionFixture.Passed;
@@ -65,6 +66,9 @@ class LandlordPartyCleanupPostgresTest extends LandlordApiTestBase {
 
 	@Autowired
 	private LandlordPartyCleanupUseCase cleanUp;
+
+	@Autowired
+	private OwnerProofDomainRepository proofs;
 
 	@Autowired
 	private ConfigurableApplicationContext context;
@@ -484,8 +488,9 @@ class LandlordPartyCleanupPostgresTest extends LandlordApiTestBase {
 
 		Map<String, Object> after = party(due);
 		Map<String, Object> expected = new LinkedHashMap<>(before);
-		for (String value : List.of("full_name", "phone", "pending_name", "pending_phone", "name_by_user_id", "phone_by_user_id",
-				"pending_name_by_user_id", "pending_phone_by_user_id")) {
+		// Who typed the name and the phone is no data of the landlord, and a check of another lead can ask for it
+		for (String value : List.of("full_name", "phone", "pending_name", "pending_phone", "pending_name_by_user_id",
+				"pending_phone_by_user_id")) {
 			expected.put(value, null);
 		}
 		expected.put("version", ((Number) before.get("version")).longValue() + 1);
@@ -684,19 +689,61 @@ class LandlordPartyCleanupPostgresTest extends LandlordApiTestBase {
 		String free = waitingLead("Cleanup Free").leadId();
 		closed(held);
 		closed(free);
-		PostgresLockWaitAdapter shortWaits = new PostgresLockWaitAdapter(jdbc, Duration.ofMillis(200), Duration.ofSeconds(20));
-		context.getBeanFactory().autowireBean(shortWaits);
-		LandlordPartyCleanupUseCase impatient = with(Map.of(), Map.of("postgresLockWaitAdapter", shortWaits, "commandTransaction",
-				new CommandTransaction(shortWaits, transactionManager)));
 		String waiting = proofInForce(held);
 
 		try (Hold command = leadHeld(held)) {
-			assertEquals(new LandlordPartyCleanupUseCase.Result(1, 1, 0, 0, 1, 0, false), impatient.run());
+			assertEquals(new LandlordPartyCleanupUseCase.Result(1, 1, 0, 0, 1, 0, false), impatient().run());
 		}
 
 		assertNull(proofRow(waiting).get("voided_at"));
 		assertFalse(output.getAll().contains("LANDLORD_CLEANUP_FAILED"));
 		assertEquals(changed(1, 1, 0, 0), cleanUp.run());
+	}
+
+	/** The clean-up of this context that waits for no lock for long. */
+	private LandlordPartyCleanupUseCase impatient() {
+		PostgresLockWaitAdapter shortWaits = new PostgresLockWaitAdapter(jdbc, Duration.ofMillis(200), Duration.ofSeconds(20));
+		context.getBeanFactory().autowireBean(shortWaits);
+		return with(Map.of(), Map.of("postgresLockWaitAdapter", shortWaits, "commandTransaction",
+				new CommandTransaction(shortWaits, transactionManager)));
+	}
+
+	/**
+	 * Other jobs wait for the thread of this one, so its reads wait for a table no longer than its writes for a row, and once in
+	 * each pass: a page that waited in vain is not gone through lead by lead.
+	 */
+	@Test
+	void job_tableHeld_looksGiveUp() throws Exception {
+		waitingLead("Cleanup Table Held");
+		unused();
+		Future<LandlordPartyCleanupUseCase.Result> run;
+		try (Hold maintenance = new Hold(() -> jdbc.execute("lock table landlord_parties in access exclusive mode"))) {
+			run = executor.submit(impatient()::run);
+			assertEquals(new LandlordPartyCleanupUseCase.Result(0, 0, 0, 0, 0, 4, false), run.get(30, TimeUnit.SECONDS));
+		}
+		assertEquals(changed(0, 1, 0, 0), cleanUp.run());
+	}
+
+	/** A page that cannot be read as a whole is gone through lead by lead, so only the lead without an answer is left. */
+	@Test
+	void job_oneLeadUnreadable_othersOfItsPageGoOn() throws Exception {
+		String unreadable = waitingLead("Cleanup Unreadable").leadId();
+		String dead = waitingLead("Cleanup Same Page").leadId();
+		closed(dead);
+		String nobody = ids.generateId();
+		nameInItsRows(unreadable, nobody);
+		try {
+			assertEquals(new LandlordPartyCleanupUseCase.Result(1, 1, 0, 0, 0, 2, false), cleanUp.run());
+		} finally {
+			nameInItsRows(nobody, unreadable);
+		}
+		assertEquals(NOTHING, cleanUp.run());
+	}
+
+	private void nameInItsRows(String leadId, String another) {
+		for (String table : List.of("inventory_intakes", "inventory_owner_proofs")) {
+			assertEquals(1, jdbc.update("update " + table + " set lead_id = ? where lead_id = ?", another, leadId), table);
+		}
 	}
 
 	@Test
@@ -728,14 +775,15 @@ class LandlordPartyCleanupPostgresTest extends LandlordApiTestBase {
 		assertOneFails("inventory_owner_proofs", ended, changed(0, 0, 0, 1), changed(0, 0, 0, 1), output);
 	}
 
-	/** The survey cannot be asked, so the first pass ends without a lead; the others do not need it. */
+	/** The survey cannot be asked, neither about the page nor about one of its leads; the other passes do not need it. */
 	@Test
 	void job_onePassFails_othersGoOn() throws Exception {
 		waitingLead("Cleanup Look Fails");
 		unused();
+		int waiting = proofs.findLeadsWithWaitingPaper("", 200).size();
 		jdbc.execute("alter table survey_checklists rename to not_there");
 		try {
-			assertEquals(new LandlordPartyCleanupUseCase.Result(0, 1, 0, 0, 0, 1, false), cleanUp.run());
+			assertEquals(new LandlordPartyCleanupUseCase.Result(0, 1, 0, 0, 0, 1 + waiting, false), cleanUp.run());
 		} finally {
 			jdbc.execute("alter table not_there rename to survey_checklists");
 		}
@@ -803,7 +851,7 @@ class LandlordPartyCleanupPostgresTest extends LandlordApiTestBase {
 		assertEquals(3, checkContextOk(manager, lead).path("signals").path("numbersOnLead").asInt());
 		JsonNode signals = api.get(admin, "/v3/api-docs").body().path("components").path("schemas").path("PaperCheckSignals");
 		String says = signals.path("properties").path("numbersOnLead").path("description").asString();
-		assertTrue(says.contains("at least"), says);
+		assertTrue(says.contains("whose own phone was erased counts as one more"), says);
 	}
 
 	/** The script counts with 31 days what the job ends after 30, by the same ends. */

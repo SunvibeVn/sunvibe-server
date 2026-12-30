@@ -1,6 +1,7 @@
 package vn.sunvibe.property.core.application.service.intake;
 
 import org.junit.jupiter.api.Test;
+import vn.sunvibe.property.core.testsupport.NoLockWaits;
 
 import java.time.Duration;
 
@@ -12,8 +13,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class LandlordPartyCleanupServiceTest {
 
     private static LandlordPartyCleanupService keeping(int days) {
-        return new LandlordPartyCleanupService(null, null, null, null, null, null, null, null, null, null, null, days, 2000,
-                Duration.ofMinutes(2));
+        return new LandlordPartyCleanupService(null, null, new NoLockWaits(), null, null, null, null, null, null, null, null, days,
+                2000, Duration.ofSeconds(15));
     }
 
     /** 0 would erase what somebody typed a moment ago. */
