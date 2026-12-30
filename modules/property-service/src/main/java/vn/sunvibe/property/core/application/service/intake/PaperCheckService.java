@@ -33,7 +33,6 @@ import vn.sunvibe.shared.transaction.LockWaitPort;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -186,9 +185,7 @@ public class PaperCheckService implements PaperCheckUseCase {
                 && PaperCheckPolicy.countingRefusalUsed(proofs.findByLeadId(leadId), actor.userId())) {
             throw refused(IntakeError.OWNER_CHECK_NOT_ALLOWED);
         }
-        if (command.reason() == PaperRefusalReason.PHONE_OUTDATED
-                && (Objects.equals(held.party().getPhone(), proof.evidenceOrNull().typedPhoneOrNull())
-                || caseAnswers.binds(opened.state(), proof))) {
+        if (command.reason() == PaperRefusalReason.PHONE_OUTDATED && !phoneOutdated(opened.state(), proof, held.party())) {
             throw refused(IntakeError.PAPER_CHECK_INCOMPLETE, REASON_FIELD);
         }
         proof.refuseEvidence(command.reason(), command.leadSentBy(), actor.userId(), basis, now);
@@ -197,6 +194,15 @@ public class PaperCheckService implements PaperCheckUseCase {
         support.letGo(row, now);
         recordSteps.discardUnused(Set.of(proof.owner().id()), leadId, actor.userId(), now);
         return Outcome.done(assembler.block(evaluator.read(opened.state().lead(), now), actor, now));
+    }
+
+    /**
+     * Whether the typed phone is there and no longer the record's (property-create paper-owner spec 4.4): of one that was erased
+     * nobody can say it, and an answer that binds the evidence takes the record's phone anyway (PL-40).
+     */
+    private boolean phoneOutdated(IntakeState state, OwnerProof proof, LandlordParty party) {
+        String typed = proof.evidenceOrNull().typedPhoneOrNull();
+        return typed != null && !typed.equals(party.getPhone()) && !caseAnswers.binds(state, proof);
     }
 
     private static InventoryIntake rowOf(IntakeState state, OwnerProof proof) {
