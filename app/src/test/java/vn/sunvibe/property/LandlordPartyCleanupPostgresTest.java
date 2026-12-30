@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -675,9 +676,11 @@ class LandlordPartyCleanupPostgresTest extends LandlordApiTestBase {
 		assertFalse(output.getAll().contains("clean-up of a landlord's data was refused"), "it waited for a row that was held");
 		assertEquals(changed(0, 1, 1, 1), cleanUp.run());
 
-		// The job has seen both records and waits in the first; a recording takes the second one meanwhile
-		String first = unused();
-		String second = unused();
+		// The job has seen both records and waits in the first; a recording takes the second one meanwhile. It goes by their ids,
+		// and two of one millisecond are in any order
+		List<String> inTurn = Stream.of(unused(), unused()).sorted().toList();
+		String first = inTurn.getFirst();
+		String second = inTurn.getLast();
 		String lead = selectedHouse("Cleanup Race Record Taken").leadId();
 		Future<LandlordPartyCleanupUseCase.Result> job;
 		try (Hold history = noNewRowIn("landlord_party_history")) {
@@ -755,7 +758,8 @@ class LandlordPartyCleanupPostgresTest extends LandlordApiTestBase {
 		closed(one);
 		closed(other);
 		unused();
-		LandlordPartyCleanupUseCase hurried = waitingFor(Duration.ofSeconds(4), Map.of(LIMITS + "max-time", "16s"));
+		// The first pass has a quarter of the time, well below one wait: the database's clock may end that wait early
+		LandlordPartyCleanupUseCase hurried = waitingFor(Duration.ofSeconds(4), Map.of(LIMITS + "max-time", "10s"));
 
 		try (Hold first = leadHeld(one); Hold second = leadHeld(other)) {
 			assertEquals(new LandlordPartyCleanupUseCase.Result(0, 1, 0, 0, 1, 0, true), hurried.run());
