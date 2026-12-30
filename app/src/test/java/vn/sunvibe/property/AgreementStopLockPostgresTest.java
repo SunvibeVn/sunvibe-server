@@ -179,7 +179,8 @@ class AgreementStopLockPostgresTest extends AgreementStopApiTestBase {
 			throws Exception {
 		AtomicReference<AdvertisingRightView> locked = new AtomicReference<>();
 		Future<Result> stopping;
-		try (Hold read = new Hold(() -> locked.set(advertisingRights.answerUnderShareLock(pair(chain)).orElseThrow()))) {
+		try (Hold read = new Hold(() -> locked.set(advertisingRights.answerUnderShareLock(pair(chain), Instant.now())
+				.orElseThrow()))) {
 			stopping = executor.submit(stop);
 			awaitWaiters(1);
 			assertFalse(stopping.isDone(), "the stop finished while the row was held FOR SHARE");
@@ -195,7 +196,7 @@ class AgreementStopLockPostgresTest extends AgreementStopApiTestBase {
 
 	private AdvertisingRightView lockedRead(Chain chain) {
 		return new TransactionTemplate(transactionManager)
-				.execute(status -> advertisingRights.answerUnderShareLock(pair(chain)).orElseThrow());
+				.execute(status -> advertisingRights.answerUnderShareLock(pair(chain), Instant.now()).orElseThrow());
 	}
 
 	private static AdvertisingPair pair(Chain chain) {

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -222,7 +223,7 @@ class AdvertisingRightShareLockPostgresTest extends IntakeApiTestBase {
 
 		SharedRead(AdvertisingPair pair) throws Exception {
 			owner = executor.submit(() -> new TransactionTemplate(transactionManager).execute(status -> {
-				Optional<AdvertisingRightView> answer = rights.answerUnderShareLock(pair);
+				Optional<AdvertisingRightView> answer = rights.answerUnderShareLock(pair, Instant.now());
 				held.countDown();
 				try {
 					release.await(120, TimeUnit.SECONDS);
@@ -243,7 +244,7 @@ class AdvertisingRightShareLockPostgresTest extends IntakeApiTestBase {
 
 	private Future<Optional<AdvertisingRightView>> lockedRead(AdvertisingPair pair) {
 		return executor.submit(() -> new TransactionTemplate(transactionManager)
-				.execute(status -> rights.answerUnderShareLock(pair)));
+				.execute(status -> rights.answerUnderShareLock(pair, Instant.now())));
 	}
 
 	// ==================== LK-1 ====================

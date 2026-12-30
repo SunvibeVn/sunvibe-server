@@ -2,6 +2,7 @@ package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -170,37 +171,37 @@ class ListingPublicReadUnknownCodeApiPostgresTest extends ListingPublicReadApiTe
 			return new AdvertisingRightPort() {
 
 				@Override
-				public List<AgreementStandingFacts> standings(Collection<String> agreementIds) {
-					return real.standings(agreementIds);
+				public List<AgreementStandingFacts> standings(Collection<String> agreementIds, Instant now) {
+					return real.standings(agreementIds, now);
 				}
 
 				@Override
-				public Optional<AdvertisingAnswerFacts> answer(String unitId, String agreementId) {
-					return real.answer(unitId, agreementId);
+				public Optional<AdvertisingAnswerFacts> answer(String unitId, String agreementId, Instant now) {
+					return real.answer(unitId, agreementId, now);
 				}
 
 				@Override
-				public Optional<AdvertisingAnswerFacts> answerUnderShareLock(String unitId, String agreementId) {
-					return real.answerUnderShareLock(unitId, agreementId);
+				public Optional<AdvertisingAnswerFacts> answerUnderShareLock(String unitId, String agreementId, Instant now) {
+					return real.answerUnderShareLock(unitId, agreementId, now);
 				}
 
 				@Override
-				public Optional<AgreementTermsFacts> terms(String unitId, String agreementId) {
-					return real.terms(unitId, agreementId);
+				public Optional<AgreementTermsFacts> terms(String unitId, String agreementId, Instant now) {
+					return real.terms(unitId, agreementId, now);
 				}
 
 				@Override
-				public Optional<AdvertisingReviewFacts> review(String unitId, String agreementId) {
-					return real.review(unitId, agreementId);
+				public Optional<AdvertisingReviewFacts> review(String unitId, String agreementId, Instant now) {
+					return real.review(unitId, agreementId, now);
 				}
 
 				/** The one read of the detail (SV-362). */
 				@Override
-				public UnitDisplayFacts displayFacts(Collection<UnitAgreementPair> pairs) {
+				public UnitDisplayFacts displayFacts(Collection<UnitAgreementPair> pairs, Instant now) {
 					if (scratch == Scratch.THROW) {
 						throw new IllegalStateException("the read of the units failed");
 					}
-					UnitDisplayFacts facts = real.displayFacts(pairs);
+					UnitDisplayFacts facts = real.displayFacts(pairs, now);
 					return new UnitDisplayFacts(facts.reviews().stream()
 							.map(ListingPublicReadUnknownCodeApiPostgresTest::scratchReview).toList(),
 							scratch != Scratch.AVAILABILITY ? facts.units() : facts.units().stream()

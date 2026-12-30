@@ -608,10 +608,7 @@ class IntakeCaseFactsApiPostgresTest extends CaseAnswerApiTestBase {
 		Map<String, List<Object>> found = new LinkedHashMap<>();
 		for (Map.Entry<String, Named> home : homes.entrySet()) {
 			String leadId = home.getValue().leadId();
-			// An agreement needs the account of an owner, which a landlord record is not
-			List<String> groups = new ArrayList<>(home.getValue().stops());
-			groups.add("OWNER");
-			expected.put(home.getKey(), List.of("USABLE", unitReasons(home.getValue()), "USABLE", quoted(groups)));
+			expected.put(home.getKey(), List.of("USABLE", unitReasons(home.getValue()), "USABLE", quoted(home.getValue().stops())));
 
 			JsonNode read = blockOk(sale, leadId).path("readiness");
 			Result eligibility = api.get(sale, LEADS + "/" + leadId + "/brokerage-eligibility");

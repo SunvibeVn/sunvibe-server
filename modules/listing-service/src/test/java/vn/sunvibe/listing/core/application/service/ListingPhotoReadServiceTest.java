@@ -35,6 +35,7 @@ import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryMediaStore;
 import vn.sunvibe.listing.core.testsupport.NoDatabaseTransactions;
+import vn.sunvibe.listing.core.testsupport.OneInstant;
 import vn.sunvibe.listing.core.testsupport.ProbedIntake;
 import vn.sunvibe.listing.core.testsupport.RecordingListingPhotoStorePort;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
@@ -352,6 +353,12 @@ class ListingPhotoReadServiceTest {
                 assertFalse(image.toString().contains("/"), "no key in a printed form");
             }
         }
+    }
+
+    /** brokerage-agreement E05-S12 spec S12-D10: the read asks E05 at the time its clock shows. */
+    @Test
+    void rightsPort_oneRequest_oneInstant() {
+        OneInstant.assertGiven("open", rights, NOW, () -> open(PHOTO, "full", SALE_VIEWER).close());
     }
 
     @Test

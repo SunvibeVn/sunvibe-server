@@ -21,7 +21,10 @@ import vn.sunvibe.listing.core.domain.policy.listing.ListingReviewPolicy;
 import vn.sunvibe.listing.core.domain.repository.ListingDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.ListingRow;
 import vn.sunvibe.listing.core.domain.repository.OpenStops;
+import vn.sunvibe.shared.time.AppClock;
 
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -53,12 +56,13 @@ public class ListingStopQueryService implements ListingStopQueryUseCase {
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ListingStopsView stops(String listingId, ListingViewer viewer) {
+        Instant now = now();
         if (listingId == null || !ID.matcher(listingId).matches()) {
             throw new ListingNotFoundException();
         }
         OpenStops stops = listings.findOpenStops(listingId);
         ListingRow row = listings.findRow(listingId).orElseThrow(ListingNotFoundException::new);
-        Optional<AgreementStandingFacts> standing = rights.standings(List.of(row.agreementId())).stream()
+        Optional<AgreementStandingFacts> standing = rights.standings(List.of(row.agreementId()), now).stream()
                 .filter(found -> row.agreementId().equals(found.agreementId()))
                 .findFirst();
         boolean ended = standing.map(AgreementStandingFacts::ended).orElse(true);
@@ -103,11 +107,12 @@ public class ListingStopQueryService implements ListingStopQueryUseCase {
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ListingArchiveView archive(String listingId, ListingViewer viewer) {
+        Instant now = now();
         if (listingId == null || !ID.matcher(listingId).matches()) {
             throw new ListingNotFoundException();
         }
         ListingRow row = listings.findRow(listingId).orElseThrow(ListingNotFoundException::new);
-        Optional<AgreementStandingFacts> standing = rights.standings(List.of(row.agreementId())).stream()
+        Optional<AgreementStandingFacts> standing = rights.standings(List.of(row.agreementId()), now).stream()
                 .filter(found -> row.agreementId().equals(found.agreementId()))
                 .findFirst();
         String assignee = standing.map(AgreementStandingFacts::basisLeadAssigneeIdOrNull).orElse(null);
@@ -134,6 +139,10 @@ public class ListingStopQueryService implements ListingStopQueryUseCase {
         }
         return ListingArchiveView.unarchived(listingId,
                 ListingAccessPolicy.mayArchive(authorities, viewer.userId(), assignee));
+    }
+
+    private static Instant now() {
+        return AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
     }
 
     private static ListingStopsView.Pause pauseOf(OpenStops stops) {

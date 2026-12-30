@@ -8,6 +8,7 @@ import vn.sunvibe.brokerage.core.application.query.AgreementListItemView;
 import vn.sunvibe.brokerage.core.application.query.OwnerAgreementView;
 import vn.sunvibe.brokerage.core.application.shared.external.lead.LeadScopeFacts;
 import vn.sunvibe.brokerage.core.application.shared.external.property.IntakeBasisFacts;
+import vn.sunvibe.brokerage.core.application.shared.external.property.OwnerIdentityFacts;
 import vn.sunvibe.brokerage.core.application.shared.external.property.PropertyOwnerFacts;
 import vn.sunvibe.brokerage.core.application.shared.external.property.UnitBasisFacts;
 import vn.sunvibe.brokerage.core.application.usecase.AgreementListQuery;
@@ -236,7 +237,8 @@ class AgreementStopDetailServiceTest {
         RecordingAgreementListRepository lists = new RecordingAgreementListRepository();
         lists.answer(new AgreementIdPage(List.of(AGREEMENT), 1));
         unitBases.unit(new UnitBasisFacts(UNIT, "P1", List.of(new UnitBasisFacts.Entry("I1", "USABLE", List.of()))));
-        unitBases.owner(new PropertyOwnerFacts("P1", OWNER, List.of(new IntakeBasisFacts.Holding(OWNER, "OWNER",
+        OwnerIdentityFacts landlord = new OwnerIdentityFacts("USER", OWNER);
+        unitBases.owner(new PropertyOwnerFacts("P1", landlord, List.of(new IntakeBasisFacts.Holding(landlord, "OWNER",
                 "UNVERIFIED"))));
         return new AgreementListService(scopes, lists, agreements, assembler)
                 .list(new AgreementListQuery(Set.of(), false, 0, 20), SALE_VIEWER).items().getFirst();
@@ -248,7 +250,7 @@ class AgreementStopDetailServiceTest {
 
     private AgreementStandingView standing() {
         return new AdvertisingRightService(agreements, assembler, new InMemoryBasisLeadAssigneePort().lead(LEAD, SALE))
-                .standings(List.of(AGREEMENT)).getFirst();
+                .standings(List.of(AGREEMENT), Instant.now()).getFirst();
     }
 
     // ==================== fixtures ====================

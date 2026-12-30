@@ -13,6 +13,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -39,6 +40,8 @@ import vn.sunvibe.brokerage.core.application.usecase.AdvertisingRightView;
 import vn.sunvibe.brokerage.core.application.usecase.AgreementCommandUseCase;
 import vn.sunvibe.brokerage.core.application.usecase.UnfinishedAgreementView;
 import vn.sunvibe.brokerage.core.domain.model.agreement.ActivationStatement;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PaperActivationStatement;
+import vn.sunvibe.brokerage.core.domain.model.agreement.RecordingStatement;
 import vn.sunvibe.brokerage.core.domain.repository.AgreementDomainRepository;
 import vn.sunvibe.survey.PassedRevisionFixture.Passed;
 import vn.sunvibe.survey.SurveyApiTestSupport;
@@ -79,7 +82,7 @@ abstract class AgreementStopApiTestBase extends IntakeApiTestBase {
 
 	/** The published standing of the agreement: whether it ended (E05-S6, unchanged). */
 	boolean standingEnded(String agreementId) {
-		return advertisingRights.standings(List.of(agreementId)).getFirst().ended();
+		return advertisingRights.standings(List.of(agreementId), Instant.now()).getFirst().ended();
 	}
 
 	/** The ids the published unfinished read answers for the unit; it reads the stored state. */
@@ -90,7 +93,8 @@ abstract class AgreementStopApiTestBase extends IntakeApiTestBase {
 
 	/** The published answer of the unit under the agreement. */
 	AdvertisingRightView answer(Chain chain) {
-		return advertisingRights.answers(List.of(new AdvertisingPair(chain.unitId(), chain.agreementId()))).getFirst();
+		return advertisingRights.answers(List.of(new AdvertisingPair(chain.unitId(), chain.agreementId())), Instant.now())
+				.getFirst();
 	}
 
 	@AfterEach
@@ -124,6 +128,14 @@ abstract class AgreementStopApiTestBase extends IntakeApiTestBase {
 
 	/** {@link #drafted(LocalDate, LocalDate)} on a house of that street. */
 	Chain drafted(String street, LocalDate start, LocalDate end) throws Exception {
+		Chain home = completedHome(street);
+		Chain chain = withAgreement(home, create(sale, home.leadId(), home.unitId()));
+		saveComplete(chain.agreementId(), start, end);
+		return chain;
+	}
+
+	/** A house of that street, a lead of {@code sale}, with a completed intake for a new owner and its unit; no agreement. */
+	Chain completedHome(String street) throws Exception {
 		Passed passed = house(street);
 		TestUser owner = owner();
 		owners.add(owner.userId());
@@ -133,9 +145,11 @@ abstract class AgreementStopApiTestBase extends IntakeApiTestBase {
 		String propertyId = completed(passed.leadId()).path("propertyId").asString();
 		String unit = blockOk(sale, passed.leadId()).path("readiness").path("units").path(0).path("unitId").asString();
 		units.add(unit);
-		Chain chain = new Chain(passed.leadId(), owner, propertyId, unit, create(sale, passed.leadId(), unit));
-		saveComplete(chain.agreementId(), start, end);
-		return chain;
+		return new Chain(passed.leadId(), owner, propertyId, unit, null);
+	}
+
+	private static Chain withAgreement(Chain home, String agreementId) {
+		return new Chain(home.leadId(), home.owner(), home.propertyId(), home.unitId(), agreementId);
 	}
 
 	/** {@link #drafted} sent by the Sale: version 1 waits for its owner. */
@@ -241,6 +255,131 @@ abstract class AgreementStopApiTestBase extends IntakeApiTestBase {
 		body.put("sunvibeSignatoryName", "Nguyen Van A");
 		body.put("sunvibeSignatoryTitle", "Director");
 		return api.post(caller, AGREEMENTS + "/" + agreementId + "/activation", body);
+	}
+
+	// ==================== the paper path of E05-S11 over HTTP ====================
+
+	/** The assigned Sale records the signed paper of this version, at the stored data version. */
+	Result signedOnPaper(String agreementId, int versionNo) throws Exception {
+		Map<String, Object> document = new LinkedHashMap<>();
+		document.put("type", "CONTRACT");
+		document.put("number", "HDMG-2026/031");
+		document.put("signedOn", today().toString());
+		document.put("ownerSignatoryName", "Tran Thi B");
+		document.put("sunvibeSignatoryName", "Nguyen Van A");
+		document.put("sunvibeSignatoryTitle", "Director");
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("statementVersion", RecordingStatement.VERSION);
+		body.put("document", document);
+		body.put("versions", List.of(Map.of("agreementId", agreementId, "versionNo", versionNo, "expectedDataVersion",
+				rowVersion(agreementId))));
+		return api.post(sale, AGREEMENTS + "/paper-records", body);
+	}
+
+	/** The assigned Sale records that the landlord did not sign this version, at the stored data version. */
+	Result notSignedOnPaper(String agreementId, int versionNo) throws Exception {
+		return api.post(sale, AGREEMENTS + "/" + agreementId + "/owner-refusal", Map.of("expectedDataVersion",
+				rowVersion(agreementId), "versionNo", versionNo));
+	}
+
+	/**
+	 * A home whose landlord is a landlord record (brokerage-agreement BR-4). {@code chain.owner()} is the account that
+	 * completed the intake; it owns nothing afterwards.
+	 */
+	record RecordHome(Chain chain, String partyId) {
+	}
+
+	/** {@link #completedHome} with its result moved to this record, whose evidence was accepted an hour ago; no agreement. */
+	RecordHome recordHomeCompleted(String partyId) throws Exception {
+		Chain home = completedHome(unique("Record Street"));
+		paperOwners().paperResult(home.leadId(), partyId, Instant.now().minusSeconds(3600));
+		return new RecordHome(home, partyId);
+	}
+
+	/** The home of a new record with the Sale's complete draft on its unit. */
+	RecordHome recordHomeDrafted(LocalDate start, LocalDate end) throws Exception {
+		return recordHomeDrafted(paperOwners().record(recordPhone()), start, end);
+	}
+
+	/** {@link #recordHomeDrafted(LocalDate, LocalDate)} of a record that exists already. */
+	RecordHome recordHomeDrafted(String partyId, LocalDate start, LocalDate end) throws Exception {
+		Chain home = recordHomeCompleted(partyId).chain();
+		Chain chain = withAgreement(home, create(sale, home.leadId(), home.unitId()));
+		saveComplete(chain.agreementId(), start, end);
+		return new RecordHome(chain, partyId);
+	}
+
+	/** The home of a new record, its agreement signed on paper and in effect from today for six months. */
+	RecordHome recordHomeActivated() throws Exception {
+		RecordHome home = recordHomeDrafted(today(), today().plusMonths(6));
+		String id = home.chain().agreementId();
+		send(id);
+		Result signed = signedOnPaper(id, 1);
+		assertEquals(204, signed.status(), signed.rawBody());
+		Result activated = activatedOnPaper(manager, id, 1);
+		assertEquals(204, activated.status(), activated.rawBody());
+		return home;
+	}
+
+	/** The activation of a version on the paper basis: this caller called the landlord just now. */
+	Result activatedOnPaper(TestUser caller, String agreementId, int versionNo) throws Exception {
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("expectedDataVersion", rowVersion(agreementId));
+		body.put("versionNo", versionNo);
+		body.put("statementVersion", PaperActivationStatement.VERSION);
+		body.put("ownerCalledAt", Instant.now().truncatedTo(ChronoUnit.MICROS).toString());
+		return api.post(caller, AGREEMENTS + "/" + agreementId + "/activation", body);
+	}
+
+	/** The eligibility view of the lead, as the assigned Sale reads it. */
+	Result eligibilityView(String leadId) throws Exception {
+		return api.get(sale, LEADS + "/" + leadId + "/brokerage-eligibility");
+	}
+
+	// ==================== the places that judge the landlord ====================
+
+	/** What a test does at one place before the walk goes on: it may make the call itself, once or more. */
+	interface PlaceCheck {
+
+		/** @param chain the home with its agreement; the agreement's id is null at the view and at the create */
+		void at(String place, Chain chain, Callable<Result> call) throws Exception;
+	}
+
+	/**
+	 * One agreement of this home through its life, on paper: the check gets each of the seven places that judge the
+	 * landlord (the eligibility view and the six commands), then the walk makes the call itself, which must succeed. The
+	 * landlord does not sign version 1, so that a new draft is opened; version 2 is signed. Answers the chain with its
+	 * agreement in effect from today for six months.
+	 */
+	Chain landlordPlaces(Chain home, PlaceCheck check) throws Exception {
+		Result view = passed("view", home, check, 200, () -> eligibilityView(home.leadId()));
+		view.body().path("units").forEach(unit -> assertTrue(unit.path("eligible").asBoolean(), view.rawBody()));
+		Result creation = passed("create", home, check, 201, () -> createResult(sale, home.leadId(), home.unitId()));
+		Chain chain = withAgreement(home, creation.body().path("agreementId").asString());
+		String id = chain.agreementId();
+		passed("edit", chain, check, 204, () -> {
+			Map<String, Object> body = AgreementFeePolicyApiPostgresTest.complete(rowVersion(id));
+			body.put("startDate", today().toString());
+			body.put("endDate", today().plusMonths(6).toString());
+			return api.put(sale, AGREEMENTS + "/" + id + "/draft", body);
+		});
+		passed("lock for signing", chain, check, 204, () -> api.post(sale, AGREEMENTS + "/" + id + "/draft/submission",
+				Map.of("expectedDataVersion", rowVersion(id))));
+		Result notSigned = notSignedOnPaper(id, 1);
+		assertEquals(204, notSigned.status(), notSigned.rawBody());
+		passed("new draft", chain, check, 204, () -> openDraft(id, rowVersion(id)));
+		send(id);
+		passed("paper record", chain, check, 204, () -> signedOnPaper(id, 2));
+		passed("activate", chain, check, 204, () -> activatedOnPaper(manager, id, 2));
+		return chain;
+	}
+
+	private static Result passed(String place, Chain chain, PlaceCheck check, int status, Callable<Result> call)
+			throws Exception {
+		check.at(place, chain, call);
+		Result answer = call.call();
+		assertEquals(status, answer.status(), place + ": " + answer.rawBody());
+		return answer;
 	}
 
 	// ==================== the four stops over HTTP ====================

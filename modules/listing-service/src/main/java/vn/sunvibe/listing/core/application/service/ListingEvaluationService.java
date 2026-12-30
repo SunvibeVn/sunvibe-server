@@ -154,7 +154,7 @@ public class ListingEvaluationService implements ListingEvaluationUseCase {
         while (true) {
             EndedListingsPage page;
             try {
-                page = agreementEnds.endedAfter(after, chunkSize);
+                page = agreementEnds.endedAfter(after, chunkSize, now);
             } catch (RuntimeException e) {
                 counts.archiveFailures++;
                 return;

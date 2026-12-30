@@ -54,8 +54,16 @@ public class BrokerageAgreementEntity {
     @Column(name = "transaction_type", nullable = false, length = 20)
     private TransactionType transactionType;
 
-    @Column(name = "owner_user_id", nullable = false, length = 26)
+    /**
+     * The landlord when it is an account. A row holds exactly one of this and {@link #ownerPartyId} (brokerage-agreement
+     * BR-4).
+     */
+    @Column(name = "owner_user_id", length = 26)
     private String ownerUserId;
+
+    /** The landlord when it is a landlord record, a plain id of property-service (brokerage-agreement BR-4). */
+    @Column(name = "owner_party_id", length = 26)
+    private String ownerPartyId;
 
     @Column(name = "basis_lead_id", nullable = false, length = 26)
     private String basisLeadId;

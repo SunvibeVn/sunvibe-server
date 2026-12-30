@@ -24,6 +24,7 @@ import vn.sunvibe.listing.core.domain.model.listing.TakedownRecord;
 import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
 import vn.sunvibe.listing.core.domain.repository.OpenStops;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
+import vn.sunvibe.listing.core.testsupport.OneInstant;
 import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
 
@@ -301,6 +302,16 @@ class ListingStopQueryServiceTest {
         assertNotNull(transaction);
         assertEquals(Isolation.REPEATABLE_READ, transaction.isolation());
         assertTrue(transaction.readOnly());
+    }
+
+    /** brokerage-agreement E05-S12 spec S12-D10: each of the two reads asks E05 at its start. */
+    @Test
+    void rightsPort_oneRequest_oneInstant() {
+        world(ListingState.PUBLISHED);
+
+        assertAll(
+                () -> OneInstant.assertOwn("stops", rights, () -> service().stops(LISTING, SALE_VIEWER)),
+                () -> OneInstant.assertOwn("archive", rights, () -> service().archive(LISTING, SALE_VIEWER)));
     }
 
     private void assertHints(ListingState state, ListingViewer viewer, boolean pause, boolean resume, boolean takeDown,

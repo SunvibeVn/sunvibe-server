@@ -64,7 +64,7 @@ class AuthUserDirectoryAdapterTest {
 
 		@Override
 		public OwnerStanding ownerStanding(String userId) {
-			return new OwnerStanding(true, 3);
+			return new OwnerStanding(true, true, 3);
 		}
 
 		@Override

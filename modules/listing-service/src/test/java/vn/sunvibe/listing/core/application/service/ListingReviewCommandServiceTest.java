@@ -36,6 +36,7 @@ import vn.sunvibe.listing.core.testsupport.InMemoryListingAccessLogRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
 import vn.sunvibe.listing.core.testsupport.NoLockWaits;
+import vn.sunvibe.listing.core.testsupport.OneInstant;
 import vn.sunvibe.listing.core.testsupport.RecordingEventOutboxPort;
 import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
@@ -311,7 +312,7 @@ class ListingReviewCommandServiceTest {
     @Test
     void decide_approvalNoE05Terms_termsMismatch() {
         world(RevisionFixtures.pending(1), false, SALE, Set.of(SALE), false);
-        rights.terms(UNIT, AGREEMENT, null);
+        rights.terms(UNIT, AGREEMENT, (AgreementTermsFacts) null);
 
         ListingRefusedException refused = assertThrows(ListingRefusedException.class,
                 () -> service().decide(approve(LISTING, 1, VERSION), REVIEWER_VIEWER));
@@ -625,6 +626,25 @@ class ListingReviewCommandServiceTest {
                         .findFirst().orElseThrow()), calls.toString()),
                 () -> assertTrue(rights.calls().stream().anyMatch(call -> call.startsWith("terms")),
                         rights.calls().toString()));
+    }
+
+    /**
+     * brokerage-agreement E05-S12 spec S12-D10: the approval that tries to put the revision live asks E05 four times and
+     * the opened location once, each command at one instant, its start.
+     */
+    @Test
+    void rightsPort_oneRequest_oneInstant() {
+        world(RevisionFixtures.pending(1), false, SALE, Set.of(SALE), true);
+        units.address(new UnitAddressFacts(UNIT, "P101", "P101 · Floor 1", "12 Tran Phu", "Hai Chau"));
+
+        assertAll(
+                () -> OneInstant.assertOwn("openUnitLocation", rights,
+                        () -> service().openUnitLocation(new UnitLocationOpenCommand(LISTING, 1), REVIEWER_VIEWER)),
+                () -> OneInstant.assertOwn("decide", rights,
+                        () -> service().decide(approve(LISTING, 1, VERSION), REVIEWER_VIEWER)));
+        assertEquals(List.of("standings [" + AGREEMENT + "]", "standings [" + AGREEMENT + "]",
+                "terms " + UNIT + " " + AGREEMENT, "answerUnderShareLock " + UNIT + " " + AGREEMENT,
+                "terms " + UNIT + " " + AGREEMENT), rights.calls());
     }
 
     private void assertHandlingMismatch(ListingRefusedException refused, ListingRefusedException.HandlingEntry entry) {

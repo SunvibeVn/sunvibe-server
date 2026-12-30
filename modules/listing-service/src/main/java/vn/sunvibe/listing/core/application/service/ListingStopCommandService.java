@@ -98,7 +98,7 @@ public class ListingStopCommandService implements ListingStopCommandUseCase {
         Instant now = now();
         PauseReasonGroup group = PauseReasonGroup.valueOf(command.reasonGroup());
         StopNote note = StopNote.of(command.note());
-        Loaded loaded = load(command.listingId(), command.dataVersion(), viewer, Scope.PAUSE);
+        Loaded loaded = load(command.listingId(), command.dataVersion(), viewer, Scope.PAUSE, now);
         // step (10), listing-publish US-8 AC-1: a Published listing only
         loaded.listing().pause(group, note, ids.generateId(), ids.generateId(), viewer.userId(), now);
         return written(loaded.listing(), command.dataVersion(), null);
@@ -111,7 +111,7 @@ public class ListingStopCommandService implements ListingStopCommandUseCase {
 
     private ListingStateChangeResult resumeInTransaction(ListingResumeCommand command, ListingViewer viewer) {
         Instant now = now();
-        Loaded loaded = load(command.listingId(), command.dataVersion(), viewer, Scope.PAUSE);
+        Loaded loaded = load(command.listingId(), command.dataVersion(), viewer, Scope.PAUSE, now);
         // step (10), listing-publish US-8 AC-2: a Paused listing only, no reason, no review
         loaded.listing().resume(loaded.stops().pauseOrNull(), ids.generateId(), viewer.userId(), now);
         // step (12), E06S8-D6: the resume writes the live row, so it takes the locks and tries the waiting revision
@@ -130,7 +130,7 @@ public class ListingStopCommandService implements ListingStopCommandUseCase {
         Instant now = now();
         TakedownReasonGroup group = TakedownReasonGroup.valueOf(command.reasonGroup());
         StopNote note = StopNote.of(command.note());
-        Loaded loaded = load(command.listingId(), command.dataVersion(), viewer, Scope.TAKEDOWN);
+        Loaded loaded = load(command.listingId(), command.dataVersion(), viewer, Scope.TAKEDOWN, now);
         // step (10), listing-publish US-8 AC-3: from Unpublished, Published or Paused; an open pause stays open
         loaded.listing().takeDown(group, note, ids.generateId(), ids.generateId(), viewer.userId(), now);
         return written(loaded.listing(), command.dataVersion(), null);
@@ -148,7 +148,7 @@ public class ListingStopCommandService implements ListingStopCommandUseCase {
         }
         Instant now = now();
         StopNote note = StopNote.of(command.note());
-        Loaded loaded = load(command.listingId(), command.dataVersion(), viewer, Scope.REINSTATEMENT);
+        Loaded loaded = load(command.listingId(), command.dataVersion(), viewer, Scope.REINSTATEMENT, now);
         // step (10), listing-publish US-8 AC-4: an Urgently unpublished listing back to the state it left; the
         // transition is made before the independence (plan E06S8-P10), and a refusal below throws before the write
         loaded.listing().reinstate(loaded.stops().takedownOrNull(), note, ids.generateId(), viewer.userId(), now);
@@ -181,14 +181,14 @@ public class ListingStopCommandService implements ListingStopCommandUseCase {
         Instant now = now();
         ArchiveReasonGroup group = ArchiveReasonGroup.valueOf(command.reasonGroup());
         StopNote noteOrNull = StopNote.ofOrNull(command.noteOrNull());
-        Loaded loaded = load(command.listingId(), command.dataVersion(), viewer, Scope.ARCHIVE);
+        Loaded loaded = load(command.listingId(), command.dataVersion(), viewer, Scope.ARCHIVE, now);
         // step (10), E06S9-D5: from Unpublished, Published, Paused or Urgently unpublished; the open records stay
         loaded.listing().archive(group, noteOrNull, viewer.userId(), ids::generateId, now);
         return written(loaded.listing(), command.dataVersion(), null);
     }
 
     /** Steps (3) to (9): the reads in their order and the checks between them. */
-    private Loaded load(String listingId, long dataVersion, ListingViewer viewer, Scope scope) {
+    private Loaded load(String listingId, long dataVersion, ListingViewer viewer, Scope scope, Instant now) {
         // step (3), listing BR-5: a malformed id answers the one "not found" before any statement
         if (listingId == null || !ID.matcher(listingId).matches()) {
             throw new ListingNotFoundException();
@@ -198,7 +198,7 @@ public class ListingStopCommandService implements ListingStopCommandUseCase {
         // step (5), listing BR-5, BR-16 (E06S8-D2): an unknown listing or a caller outside the command's scope answers
         // the one "not found"; a standing E05 no longer returns reads as ended with no assignee
         ListingRow row = listings.findRow(listingId).orElseThrow(ListingNotFoundException::new);
-        Optional<AgreementStandingFacts> standing = rights.standings(List.of(row.agreementId())).stream()
+        Optional<AgreementStandingFacts> standing = rights.standings(List.of(row.agreementId()), now).stream()
                 .filter(found -> row.agreementId().equals(found.agreementId()))
                 .findFirst();
         boolean ended = standing.map(AgreementStandingFacts::ended).orElse(true);

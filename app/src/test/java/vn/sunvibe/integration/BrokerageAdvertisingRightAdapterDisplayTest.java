@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -32,6 +33,7 @@ import vn.sunvibe.property.core.application.usecase.intake.UnitIntakeView;
  */
 class BrokerageAdvertisingRightAdapterDisplayTest {
 
+	private static final Instant NOW = Instant.parse("2026-12-30T03:00:00Z");
 	private static final List<UnitAgreementPair> PAIRS = List.of(new UnitAgreementPair("01UNITA", "01AGRA"),
 			new UnitAgreementPair("01UNITB", "01AGRB"), new UnitAgreementPair("01UNITA", "01AGRC"));
 
@@ -41,6 +43,7 @@ class BrokerageAdvertisingRightAdapterDisplayTest {
 					new UnitIntakeView.IntakeEntry("01INT2", "SUSPENDED", "01REV2", List.of("UNIT_STOP")))),
 			new UnitIntakeView("01UNITB", null, "01PROP2", "AVAILABLE", List.of()));
 	private final List<String> calls = new ArrayList<>();
+	private final List<Instant> instants = new ArrayList<>();
 	private final BrokerageAdvertisingRightAdapter adapter = new BrokerageAdvertisingRightAdapter(new RecordingRights(),
 			unitIds -> {
 				calls.add("forUnits " + unitIds);
@@ -56,7 +59,7 @@ class BrokerageAdvertisingRightAdapterDisplayTest {
 	void displayFacts_threePairsTwoUnits_oneUnitReadForBothHalves() {
 		transaction(true, TransactionDefinition.ISOLATION_REPEATABLE_READ);
 
-		UnitDisplayFacts facts = adapter.displayFacts(PAIRS);
+		UnitDisplayFacts facts = adapter.displayFacts(PAIRS, NOW);
 
 		List<String> asked = List.copyOf(calls);
 		assertAll(
@@ -72,8 +75,18 @@ class BrokerageAdvertisingRightAdapterDisplayTest {
 
 	@Test
 	void displayFacts_noPairs_noRead() {
-		assertEquals(new UnitDisplayFacts(List.of(), List.of()), adapter.displayFacts(List.of()));
+		assertEquals(new UnitDisplayFacts(List.of(), List.of()), adapter.displayFacts(List.of(), NOW));
 		assertEquals(List.of(), calls);
+	}
+
+	/** IN-2 (E05-S12 spec S12-D10): E05 judges the instant listing gave, whatever the read of the units took. */
+	@Test
+	void eachRead_instantGiven_passedOn() {
+		transaction(true, TransactionDefinition.ISOLATION_REPEATABLE_READ);
+
+		adapter.displayFacts(PAIRS, NOW);
+
+		assertEquals(List.of(NOW), instants);
 	}
 
 	/**
@@ -83,11 +96,11 @@ class BrokerageAdvertisingRightAdapterDisplayTest {
 	@Test
 	void displayFacts_outsideASnapshot_refusedBeforeAnyRead() {
 		transaction(true, null);
-		assertThrows(IllegalStateException.class, () -> adapter.displayFacts(PAIRS));
+		assertThrows(IllegalStateException.class, () -> adapter.displayFacts(PAIRS, NOW));
 		transaction(true, TransactionDefinition.ISOLATION_READ_COMMITTED);
-		assertThrows(IllegalStateException.class, () -> adapter.displayFacts(PAIRS));
+		assertThrows(IllegalStateException.class, () -> adapter.displayFacts(PAIRS, NOW));
 		transaction(false, TransactionDefinition.ISOLATION_REPEATABLE_READ);
-		assertThrows(IllegalStateException.class, () -> adapter.displayFacts(PAIRS));
+		assertThrows(IllegalStateException.class, () -> adapter.displayFacts(PAIRS, NOW));
 
 		assertEquals(List.of(), calls);
 	}
@@ -101,8 +114,9 @@ class BrokerageAdvertisingRightAdapterDisplayTest {
 	private final class RecordingRights implements AdvertisingRightUseCase {
 
 		@Override
-		public List<AdvertisingRightView> answers(Collection<AdvertisingPair> pairs, List<UnitBasisFacts> units) {
+		public List<AdvertisingRightView> answers(Collection<AdvertisingPair> pairs, List<UnitBasisFacts> units, Instant now) {
 			calls.add("answers " + pairs + " " + units);
+			instants.add(now);
 			return List.of(
 					new AdvertisingRightView("01UNITA", "01AGRA", false, true, List.of(), null, null, true, false, null, null, null,
 							null),
@@ -111,7 +125,7 @@ class BrokerageAdvertisingRightAdapterDisplayTest {
 		}
 
 		@Override
-		public List<AdvertisingRightView> answers(Collection<AdvertisingPair> pairs) {
+		public List<AdvertisingRightView> answers(Collection<AdvertisingPair> pairs, Instant now) {
 			throw new UnsupportedOperationException("it would read the units a second time");
 		}
 
@@ -121,12 +135,12 @@ class BrokerageAdvertisingRightAdapterDisplayTest {
 		}
 
 		@Override
-		public List<AgreementStandingView> standings(Collection<String> agreementIds) {
+		public List<AgreementStandingView> standings(Collection<String> agreementIds, Instant now) {
 			throw new UnsupportedOperationException();
 		}
 
 		@Override
-		public Optional<AdvertisingRightView> answerUnderShareLock(AdvertisingPair pair) {
+		public Optional<AdvertisingRightView> answerUnderShareLock(AdvertisingPair pair, Instant now) {
 			throw new UnsupportedOperationException();
 		}
 	}

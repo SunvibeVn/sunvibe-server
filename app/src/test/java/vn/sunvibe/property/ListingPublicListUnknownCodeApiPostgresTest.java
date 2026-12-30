@@ -3,6 +3,7 @@ package vn.sunvibe.property;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -144,36 +145,36 @@ class ListingPublicListUnknownCodeApiPostgresTest extends ListingPublicReadApiTe
 			return new AdvertisingRightPort() {
 
 				@Override
-				public List<AgreementStandingFacts> standings(Collection<String> agreementIds) {
-					return real.standings(agreementIds);
+				public List<AgreementStandingFacts> standings(Collection<String> agreementIds, Instant now) {
+					return real.standings(agreementIds, now);
 				}
 
 				@Override
-				public Optional<AdvertisingAnswerFacts> answer(String unitId, String agreementId) {
-					return real.answer(unitId, agreementId);
+				public Optional<AdvertisingAnswerFacts> answer(String unitId, String agreementId, Instant now) {
+					return real.answer(unitId, agreementId, now);
 				}
 
 				@Override
-				public Optional<AdvertisingAnswerFacts> answerUnderShareLock(String unitId, String agreementId) {
-					return real.answerUnderShareLock(unitId, agreementId);
+				public Optional<AdvertisingAnswerFacts> answerUnderShareLock(String unitId, String agreementId, Instant now) {
+					return real.answerUnderShareLock(unitId, agreementId, now);
 				}
 
 				@Override
-				public Optional<AgreementTermsFacts> terms(String unitId, String agreementId) {
-					return real.terms(unitId, agreementId);
+				public Optional<AgreementTermsFacts> terms(String unitId, String agreementId, Instant now) {
+					return real.terms(unitId, agreementId, now);
 				}
 
 				@Override
-				public Optional<AdvertisingReviewFacts> review(String unitId, String agreementId) {
-					Optional<AdvertisingReviewFacts> review = real.review(unitId, agreementId);
+				public Optional<AdvertisingReviewFacts> review(String unitId, String agreementId, Instant now) {
+					Optional<AdvertisingReviewFacts> review = real.review(unitId, agreementId, now);
 					return scratch == Scratch.GROUP ? review.map(ListingPublicListUnknownCodeApiPostgresTest::scratchGroup)
 							: review;
 				}
 
 				/** The one read of the list (SV-362): without it the port's default refuses every list GET. */
 				@Override
-				public UnitDisplayFacts displayFacts(Collection<UnitAgreementPair> pairs) {
-					UnitDisplayFacts facts = real.displayFacts(pairs);
+				public UnitDisplayFacts displayFacts(Collection<UnitAgreementPair> pairs, Instant now) {
+					UnitDisplayFacts facts = real.displayFacts(pairs, now);
 					return switch (scratch) {
 						case GROUP -> new UnitDisplayFacts(facts.reviews().stream()
 								.map(ListingPublicListUnknownCodeApiPostgresTest::scratchGroup).toList(), facts.units());

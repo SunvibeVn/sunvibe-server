@@ -28,8 +28,9 @@ public interface OwnerAccountUseCase {
     OwnerAccountContext accountContext(String userId);
 
     /**
-     * Whether the account may own now and how often it has lost sign-in (property-create intake D5-10): read from the row,
-     * never from a managed entity, with a soft-deleted account as not eligible.
+     * Whether the account may own now, whether it is a non-staff account whatever its status (brokerage-agreement BR-4), and
+     * how often it has lost sign-in (property-create intake D5-10): read from the row, never from a managed entity, with a
+     * soft-deleted account as not eligible.
      */
     OwnerStanding ownerStanding(String userId);
 

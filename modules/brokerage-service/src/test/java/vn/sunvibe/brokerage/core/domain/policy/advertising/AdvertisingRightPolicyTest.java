@@ -18,11 +18,13 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.FeeFormula;
 import vn.sunvibe.brokerage.core.domain.model.agreement.FeeFormulaType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.OwnerAnswer;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsent;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsentWithdrawals;
 import vn.sunvibe.brokerage.core.domain.model.agreement.SignedDocument;
 import vn.sunvibe.brokerage.core.domain.model.agreement.TermsDeposit;
 import vn.sunvibe.brokerage.core.domain.model.agreement.TransactionType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionStatus;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionTerms;
+import vn.sunvibe.brokerage.core.domain.model.owner.OwnerRef;
 import vn.sunvibe.brokerage.core.domain.policy.advertising.AdvertisingRightPolicy.ConditionFacts;
 import vn.sunvibe.brokerage.core.domain.policy.eligibility.EligibilityPolicy;
 
@@ -71,6 +73,7 @@ class AdvertisingRightPolicyTest {
     private static final ActivationDecision ACTIVATION = ActivationDecision.activated("M1",
             CONFIRMED_AT.plusSeconds(60), ActivationStatement.VERSION,
             new SignedDocument("HDMG-1", LocalDate.parse("2027-02-03"), "A", "B"));
+    private static final OwnerRef ACCOUNT = OwnerRef.user("O1");
     private static final ConditionFacts CLEAN = facts("USABLE", List.of(), "O1", true);
 
     @Test
@@ -182,9 +185,9 @@ class AdvertisingRightPolicyTest {
         assertEquals(List.of(BASIS, PROPERTY, UNIT, OWNER), groups(agreement,
                 facts("ENDED", List.of("UNIT_STOP", "PROPERTY_STOP"), "O1", false)));
         ConditionFacts coOwner = new ConditionFacts(new EligibilityPolicy.Basis("USABLE",
-                List.of(new EligibilityPolicy.BasisUnit("U1", List.of()))), new EligibilityPolicy.Owner("O1",
-                List.of(new EligibilityPolicy.Holding("O1", "OWNER", "UNVERIFIED"),
-                        new EligibilityPolicy.Holding("C1", "CO_OWNER", "UNVERIFIED")), true), "O1");
+                List.of(new EligibilityPolicy.BasisUnit("U1", List.of()))), new EligibilityPolicy.Owner(ACCOUNT,
+                List.of(new EligibilityPolicy.Holding(ACCOUNT, "OWNER", "UNVERIFIED"),
+                        new EligibilityPolicy.Holding(OwnerRef.user("C1"), "CO_OWNER", "UNVERIFIED")), true), ACCOUNT);
         assertEquals(List.of(OWNER), groups(agreement, coOwner));
 
         AdvertisingRight availability = AdvertisingRightPolicy.answer(agreement, NOW,
@@ -197,7 +200,8 @@ class AdvertisingRightPolicyTest {
     @Test
     void answer_basisNotAnEntry_basis() {
         BrokerageAgreement agreement = inEffect(AgreementStatus.ACTIVE, new PhotoConsent(true, false));
-        ConditionFacts noEntry = new ConditionFacts(null, new EligibilityPolicy.Owner("O1", List.of(), false), "O1");
+        ConditionFacts noEntry = new ConditionFacts(null, new EligibilityPolicy.Owner(ACCOUNT, List.of(), false),
+                ACCOUNT);
 
         assertEquals(List.of(BASIS), groups(agreement, noEntry));
     }
@@ -208,6 +212,44 @@ class AdvertisingRightPolicyTest {
         BrokerageAgreement agreement = inEffect(AgreementStatus.ACTIVE, new PhotoConsent(true, false));
 
         assertEquals(List.of(OWNER), groups(agreement, facts("USABLE", List.of(), "O2", true)));
+    }
+
+    /** OW-1 (brokerage-agreement US-1 AC-2, BR-4): an account that is no staff account, whether it can sign in or not. */
+    @Test
+    void answer_accountNoStaff_allowed() {
+        AdvertisingRight right = AdvertisingRightPolicy.answer(agreementOf(ACCOUNT), NOW, homeOf(ACCOUNT, true));
+
+        assertEquals(List.of(), right.groups());
+        assertTrue(right.allowed());
+    }
+
+    /** OW-2 (brokerage-agreement BR-3(d), E-11). */
+    @Test
+    void answer_accountStaff_owner() {
+        AdvertisingRight right = AdvertisingRightPolicy.answer(agreementOf(ACCOUNT), NOW, homeOf(ACCOUNT, false));
+
+        assertEquals(List.of(OWNER), right.groups());
+        assertFalse(right.allowed());
+    }
+
+    /** OW-3 (brokerage-agreement BR-4): a landlord record is no account, so no answer about an account is needed. */
+    @Test
+    void answer_recordHome_allowed() {
+        OwnerRef record = OwnerRef.party("P1");
+
+        AdvertisingRight right = AdvertisingRightPolicy.answer(agreementOf(record), NOW, homeOf(record, false));
+
+        assertEquals(List.of(), right.groups());
+        assertTrue(right.allowed());
+    }
+
+    /** OW-5 (brokerage-agreement BR-4): the home passed from an account to a record of that id string, or the reverse. */
+    @Test
+    void answer_agreementOfTheSameIdAnotherType_owner() {
+        OwnerRef recordOfTheSameId = OwnerRef.party(ACCOUNT.id());
+
+        assertEquals(List.of(OWNER), groups(agreementOf(ACCOUNT), homeOf(recordOfTheSameId, true)));
+        assertEquals(List.of(OWNER), groups(agreementOf(recordOfTheSameId), homeOf(ACCOUNT, true)));
     }
 
     /** RT-3, brokerage-agreement BR-9, BR-12: a photo flag is on only when allowed and the version gives it. */
@@ -257,11 +299,29 @@ class AdvertisingRightPolicyTest {
     }
 
     private static ConditionFacts facts(String basisState, List<String> unitReasons, String declaredOwner,
-                                        boolean accountEligible) {
+                                        boolean nonStaffAccount) {
+        return facts(basisState, unitReasons, OwnerRef.user(declaredOwner), nonStaffAccount);
+    }
+
+    private static ConditionFacts facts(String basisState, List<String> unitReasons, OwnerRef owner,
+                                        boolean nonStaffAccount) {
         return new ConditionFacts(new EligibilityPolicy.Basis(basisState,
                 List.of(new EligibilityPolicy.BasisUnit("U1", unitReasons))),
-                new EligibilityPolicy.Owner(declaredOwner, List.of(new EligibilityPolicy.Holding(declaredOwner, "OWNER",
-                        "UNVERIFIED")), accountEligible), declaredOwner);
+                new EligibilityPolicy.Owner(owner, List.of(new EligibilityPolicy.Holding(owner, "OWNER", "UNVERIFIED")),
+                        nonStaffAccount), owner);
+    }
+
+    /** A home nothing stops, held by this landlord alone. */
+    private static ConditionFacts homeOf(OwnerRef owner, boolean nonStaffAccount) {
+        return facts("USABLE", List.of(), owner, nonStaffAccount);
+    }
+
+    /** An agreement in effect with this landlord. */
+    private static BrokerageAgreement agreementOf(OwnerRef owner) {
+        return BrokerageAgreement.load("A1", "U1", "P101", "P1", TransactionType.LONG_TERM_RENT, owner, "L1",
+                AgreementStatus.ACTIVE, "S1", CREATED, CREATED, 3L,
+                List.of(version(VersionStatus.EFFECTIVE, IN_EFFECT, new PhotoConsent(true, false))), null, null,
+                PhotoConsentWithdrawals.NONE);
     }
 
     private static BrokerageAgreement inEffect(AgreementStatus status, PhotoConsent consent) {

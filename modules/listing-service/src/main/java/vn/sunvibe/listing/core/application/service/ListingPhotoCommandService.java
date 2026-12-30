@@ -111,7 +111,7 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
         }
         requireWellFormed(command.listingId());
         int revisionNo = requireNumber(command.revisionNoOrNull());
-        LockedListing listing = lockForDrafting(command.listingId(), viewer);
+        LockedListing listing = lockForDrafting(command.listingId(), viewer, now);
         requireDraft(listing, revision(listing, revisionNo));
         String caption = RevisionContent.normalized(command.captionOrNull());
         Optional<ListingPhoto> earlier = photos.findByUploadKey(viewer.userId(), command.uploadKey());
@@ -119,7 +119,7 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
             return replay(earlier.get(), command, caption, revisionNo, now);
         }
         requireIntakeOpen(now);
-        requirePermission(listing.row(), command.spaceLabel());
+        requirePermission(listing.row(), command.spaceLabel(), now);
         // listing-publish US-3 AC-4, BR-5: at most 20 photos per revision, counted under the row lock
         if (photos.countLive(command.listingId(), revisionNo, now) >= ListingPhotoRules.MAX_PHOTOS) {
             throw refused(Reason.PHOTO_LIMIT_REACHED);
@@ -155,7 +155,7 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
         requireWellFormed(command.listingId());
         requireWellFormed(command.photoId());
         int revisionNo = requireNumber(command.revisionNoOrNull());
-        LockedListing listing = lockForDrafting(command.listingId(), viewer);
+        LockedListing listing = lockForDrafting(command.listingId(), viewer, now);
         ListingRevision revision = revision(listing, revisionNo);
         photos.findMembership(command.listingId(), revisionNo, command.photoId())
                 .filter(entry -> !entry.removed())
@@ -191,7 +191,7 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
         Instant now = now();
         requireWellFormed(command.listingId());
         int revisionNo = requireNumber(command.revisionNoOrNull());
-        LockedListing listing = lockForDrafting(command.listingId(), viewer);
+        LockedListing listing = lockForDrafting(command.listingId(), viewer, now);
         ListingRevision revision = revision(listing, revisionNo);
         requireDraft(listing, revision);
         List<ListingPhotoDomainRepository.Member> members = photos.findMembers(command.listingId(), revisionNo).stream()
@@ -222,7 +222,7 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
     private ContentClaim claimContentInTransaction(PhotoContentCommand command, ContentHeaders declared,
                                                    ListingViewer viewer) {
         Instant now = now();
-        UploadedPhoto uploaded = lockForUpload(command, viewer);
+        UploadedPhoto uploaded = lockForUpload(command, viewer, now);
         ListingPhoto photo = uploaded.photo();
         if (photo.hasContent()) {
             throw refused(Reason.MEDIA_CONTENT_ALREADY_RECEIVED);
@@ -241,7 +241,7 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
         if (!declared.sha256Hex().equals(photo.contentSha256())) {
             throw new PhotoRequestMalformedException("Content-Digest", false);
         }
-        requirePermission(uploaded.listing().row(), photo.spaceLabel());
+        requirePermission(uploaded.listing().row(), photo.spaceLabel(), now);
         requireBodyLeft(viewer.userId(), now);
         String token = ids.generateId();
         photo.claim(token, now);
@@ -261,7 +261,9 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
     private PhotoContentResult commitContentInTransaction(PhotoContentCommand command, String token,
                                                           String quarantineKey, Instant receivedAt,
                                                           ListingViewer viewer) {
-        UploadedPhoto uploaded = lockForUpload(command, viewer);
+        // E05-S12 spec S12-D10: every question E05 is asked in one request carries the same instant
+        Instant now = now();
+        UploadedPhoto uploaded = lockForUpload(command, viewer, now);
         ListingPhoto photo = uploaded.photo();
         // another upload replaced a claim that ended while these bytes came: the photo is that one's now
         if (!photo.holdsClaim(token)) {
@@ -269,7 +271,7 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
         }
         // the intake may have been paused while the bytes came
         requireIntakeOpen(now());
-        requirePermission(uploaded.listing().row(), photo.spaceLabel());
+        requirePermission(uploaded.listing().row(), photo.spaceLabel(), now);
         // listing-publish US-3 AC-2: the capture date is counted from the day the photo arrives; the photographer and
         // the caption were checked at the create
         List<PhotoViolation> violations = ListingPhotoRules.violations(photo.capturedOn(), true, null,
@@ -354,14 +356,14 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
      * standing of the agreement the first read named still says who asks. The archived check waits for the command's own
      * "not found" ({@link #requireDraft}), except when there is no row left to read.
      */
-    private LockedListing lockForDrafting(String listingId, ListingViewer viewer) {
+    private LockedListing lockForDrafting(String listingId, ListingViewer viewer, Instant now) {
         ListingRow read = listings.findRow(listingId).orElseThrow(ListingNotFoundException::new);
         Optional<Long> locked = listings.lockRow(listingId);
         ListingRow row = locked.isEmpty() || locked.get() == read.rowVersion() ? read
                 : listings.findRow(listingId).orElseThrow(ListingChangedException::new);
         // listing BR-16, listing-publish section 2: only the SALE or SALE_LEADER who holds the basis lead now drafts;
         // anyone else in those roles reads "not found" (listing BR-5)
-        AgreementStandingFacts standing = rights.standings(List.of(row.agreementId())).stream()
+        AgreementStandingFacts standing = rights.standings(List.of(row.agreementId()), now).stream()
                 .filter(found -> row.agreementId().equals(found.agreementId()))
                 .findFirst()
                 .filter(found -> ListingAccessPolicy.mayDraft(viewer.expandedAuthorities(), viewer.userId(),
@@ -378,10 +380,10 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
      * {@link #lockForDrafting}, then the photo of a content upload: the caller's own, still in the revision it was
      * recorded for, and that revision a Draft (E06-S11 spec 4.3 rows 8 and 9).
      */
-    private UploadedPhoto lockForUpload(PhotoContentCommand command, ListingViewer viewer) {
+    private UploadedPhoto lockForUpload(PhotoContentCommand command, ListingViewer viewer, Instant now) {
         requireWellFormed(command.listingId());
         requireWellFormed(command.photoId());
-        LockedListing listing = lockForDrafting(command.listingId(), viewer);
+        LockedListing listing = lockForDrafting(command.listingId(), viewer, now);
         ListingPhoto photo = photos.findInListing(command.listingId(), command.photoId())
                 .filter(found -> found.uploadedBy().equals(viewer.userId()))
                 .orElseThrow(ListingNotFoundException::new);
@@ -427,13 +429,13 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
      * no permission. When E05 says that the unit may not be advertised at all, that is the refusal (US-3 E-7): the photo
      * consent, which E05 then answers as off, is not what is missing.
      */
-    private void requirePermission(ListingRow row, SpaceLabel label) {
-        Optional<AdvertisingAnswerFacts> answer = rights.answerUnderShareLock(row.unitId(), row.agreementId());
+    private void requirePermission(ListingRow row, SpaceLabel label, Instant now) {
+        Optional<AdvertisingAnswerFacts> answer = rights.answerUnderShareLock(row.unitId(), row.agreementId(), now);
         if (answer.isPresent() && !answer.get().allowed()) {
             throw refused(Reason.ADVERTISING_RIGHT_OFF);
         }
         Optional<AdvertisingReviewFacts> review =
-                answer.flatMap(given -> rights.review(row.unitId(), row.agreementId()));
+                answer.flatMap(given -> rights.review(row.unitId(), row.agreementId(), now));
         if (!PhotoPermissionPolicy.mayUpload(review.map(AdvertisingReviewFacts::interiorPhotos).orElse(false))) {
             throw refused(Reason.PHOTO_PERMISSION_OFF);
         }

@@ -18,6 +18,7 @@ import vn.sunvibe.listing.core.domain.model.listing.TakedownRecord;
 import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
 import vn.sunvibe.listing.core.domain.repository.OpenStops;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
+import vn.sunvibe.listing.core.testsupport.OneInstant;
 import vn.sunvibe.listing.core.testsupport.RecordingEventOutboxPort;
 import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
@@ -214,21 +215,42 @@ class ListingAgreementEndServiceTest {
 
         assertAll(
                 () -> assertEquals(new EndedListingsPage(List.of("01JFQ9P000000000000000000A"),
-                        "01JFQ9P000000000000000000B", true), service.endedAfter(null, 2)),
+                        "01JFQ9P000000000000000000B", true), service.endedAfter(null, 2, NOW)),
                 () -> assertEquals(new EndedListingsPage(List.of("01JFQ9P000000000000000000C"),
-                        "01JFQ9P000000000000000000C", false), service.endedAfter("01JFQ9P000000000000000000B", 2)),
+                        "01JFQ9P000000000000000000C", false), service.endedAfter("01JFQ9P000000000000000000B", 2, NOW)),
                 () -> assertEquals(new EndedListingsPage(List.of(), null, false),
-                        service.endedAfter("01JFQ9P000000000000000000C", 2)));
+                        service.endedAfter("01JFQ9P000000000000000000C", 2, NOW)));
         assertNothingWritten();
     }
 
     @Test
     void endedAfter_limitOutsideOneTo250_refused() {
-        assertThrows(IllegalArgumentException.class, () -> service.endedAfter(null, 0));
-        assertThrows(IllegalArgumentException.class, () -> service.endedAfter(null, 251));
+        assertThrows(IllegalArgumentException.class, () -> service.endedAfter(null, 0, NOW));
+        assertThrows(IllegalArgumentException.class, () -> service.endedAfter(null, 251, NOW));
 
         assertEquals(List.of(), listings.calls());
         assertEquals(List.of(), rights.calls());
+    }
+
+    /** brokerage-agreement E05-S12 spec S12-D10: the page is judged at the instant of the job's run. */
+    @Test
+    void endedAfter_instantGiven_passedToTheStandings() {
+        store(LISTING, AGREEMENT, ListingState.PUBLISHED, live(1));
+        ended(AGREEMENT, true);
+
+        OneInstant.assertGiven("endedAfter", rights, NOW, () -> service.endedAfter(null, 2, NOW));
+    }
+
+    /** S12-D10: so are the archive of one listing and the archive of a unit's listings. */
+    @Test
+    void archive_instantGiven_passedToTheStandings() {
+        store(LISTING, AGREEMENT, ListingState.PUBLISHED, live(1));
+        ended(AGREEMENT, false);
+
+        assertAll(
+                () -> OneInstant.assertGiven("archiveIfEnded", rights, NOW, () -> service.archiveIfEnded(LISTING, NOW)),
+                () -> OneInstant.assertGiven("archiveEndedOfUnit", rights, NOW,
+                        () -> service.archiveEndedOfUnit(UNIT, NOW)));
     }
 
     private void assertNothingWritten() {

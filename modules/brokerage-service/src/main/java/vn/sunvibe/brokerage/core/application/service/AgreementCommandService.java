@@ -57,6 +57,7 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.SignedDocument;
 import vn.sunvibe.brokerage.core.domain.model.agreement.StopAction;
 import vn.sunvibe.brokerage.core.domain.model.agreement.TransactionType;
 import vn.sunvibe.brokerage.core.domain.model.eligibility.ReasonGroup;
+import vn.sunvibe.brokerage.core.domain.model.owner.OwnerRef;
 import vn.sunvibe.brokerage.core.domain.policy.agreement.AgreementStopPolicy;
 import vn.sunvibe.brokerage.core.domain.policy.agreement.FeeNameRules;
 import vn.sunvibe.brokerage.core.domain.policy.agreement.PhotoConsentWithdrawalPolicy;
@@ -202,7 +203,8 @@ public class AgreementCommandService implements AgreementCommandUseCase {
                 .orElseThrow(() -> AgreementRefusedException.notEligible(List.of(ReasonGroup.BASIS)));
         // brokerage-agreement BR-2 to BR-4: the E05-S1 check of the unit reruns here; the command does not trust an
         // earlier eligibility read.
-        List<ReasonGroup> groups = reasonGroups(command.unitId(), basis);
+        EligibilityPolicy.Owner owner = EligibilityOwnerAssembler.ofBasis(basis, accounts);
+        List<ReasonGroup> groups = reasonGroups(command.unitId(), basis, owner);
         if (!groups.isEmpty()) {
             throw AgreementRefusedException.notEligible(groups);
         }
@@ -216,7 +218,7 @@ public class AgreementCommandService implements AgreementCommandUseCase {
         String unitCodeOrNull = basis.units().stream().filter(unit -> unit.unitId().equals(command.unitId()))
                 .findFirst().map(IntakeBasisFacts.Unit::unitCodeOrNull).orElse(null);
         BrokerageAgreement agreement = BrokerageAgreement.create(ids.generateId(), command.unitId(), unitCodeOrNull,
-                basis.propertyId(), type, basis.declaredOwnerIdOrNull(), lead.leadId(), basis.intakeId(),
+                basis.propertyId(), type, owner.ownerOrNull(), lead.leadId(), basis.intakeId(),
                 ids.generateId(), period, actor.userId(), now);
         // Waits for a command that is storing another agreement of the same unit
         lockWaits.boundWait();
@@ -534,8 +536,9 @@ public class AgreementCommandService implements AgreementCommandUseCase {
         if (!RecordingStatement.VERSION.equals(command.statementVersion())) {
             throw AgreementRefusedException.statementOutdated();
         }
-        // Step 8, brokerage-agreement US-2 AC-4: one document covers several units of the same owner only.
-        if (read.values().stream().map(BrokerageAgreement::getOwnerUserId).distinct().count() > 1) {
+        // Step 8, brokerage-agreement US-2 AC-4: one document covers several units of the same owner only; an account and a
+        // landlord record are two owners.
+        if (read.values().stream().map(BrokerageAgreement::getOwner).distinct().count() > 1) {
             throw AgreementRefusedException.paperOwnersDiffer();
         }
         // Step 9, brokerage-agreement US-2 AC-5, E-2: the basis, the BR-3 stops and the owner are checked again for
@@ -1255,7 +1258,7 @@ public class AgreementCommandService implements AgreementCommandUseCase {
      * brokerage-agreement US-2 AC-1 (E05-S5 spec S5-D6 step 2, S5-D18): the caller is an eligible owner, the id is well
      * formed, the agreement exists, is the caller's, and holds that version sent to them; else one not-found for every
      * case. Only an eligible owner with a well-formed id reaches the read of the agreement; it is by id alone, and its
-     * owner is compared after it.
+     * owner is compared after it. The agreement of a landlord record has no owner's account, so it is no caller's.
      */
     private BrokerageAgreement boundVersion(String ownerUserId, String agreementId, int versionNo) {
         if (!accounts.eligibleOwner(ownerUserId) || agreementId == null
@@ -1263,7 +1266,7 @@ public class AgreementCommandService implements AgreementCommandUseCase {
             throw new BrokerageNotFoundException();
         }
         BrokerageAgreement agreement = agreements.findById(agreementId).orElseThrow(BrokerageNotFoundException::new);
-        if (!agreement.getOwnerUserId().equals(ownerUserId) || versionOf(agreement, versionNo)
+        if (!ownerUserId.equals(agreement.getOwnerUserIdOrNull()) || versionOf(agreement, versionNo)
                 .filter(version -> version.getSentAtOrNull() != null).isEmpty()) {
             throw new BrokerageNotFoundException();
         }
@@ -1289,31 +1292,28 @@ public class AgreementCommandService implements AgreementCommandUseCase {
     /**
      * The E05-S1 check rerun on the version's own basis (E05-S3 spec S3-D3 step 7; E05-S5 spec S5-D6 step 6), the groups
      * in their order: BASIS alone when the lead's latest completed intake is not the version's (brokerage-agreement BR-2:
-     * a version rests on one basis, so no owner is read); else the groups the create computes, plus OWNER when the
-     * declared owner of that basis is no longer the agreement's owner party (BR-1, BR-4).
+     * a version rests on one basis, so no owner is read); else the groups the create computes, plus OWNER when the owner
+     * of that basis's home, by type and id, is not the agreement's landlord (BR-1, BR-4). The owner is built once, so an
+     * account is asked about once and a landlord record never.
      */
     private List<ReasonGroup> draftGroups(BrokerageAgreement agreement, AgreementVersion draft, String basisLeadId) {
         IntakeBasisFacts basis = bases.latestBasis(basisLeadId).orElse(null);
         if (basis == null || !basis.intakeId().equals(draft.getBasisIntakeId())) {
             return List.of(ReasonGroup.BASIS);
         }
+        EligibilityPolicy.Owner owner = EligibilityOwnerAssembler.ofBasis(basis, accounts);
         Set<ReasonGroup> groups = EnumSet.noneOf(ReasonGroup.class);
-        groups.addAll(reasonGroups(agreement.getUnitId(), basis));
-        if (!agreement.getOwnerUserId().equals(basis.declaredOwnerIdOrNull())) {
+        groups.addAll(reasonGroups(agreement.getUnitId(), basis, owner));
+        if (!OwnerRef.same(agreement.getOwner(), owner.ownerOrNull())) {
             groups.add(ReasonGroup.OWNER);
         }
         return List.copyOf(groups);
     }
 
-    /** The reason groups of the unit on this basis, as the eligibility read computes them. */
-    private List<ReasonGroup> reasonGroups(String unitId, IntakeBasisFacts basis) {
-        String declared = basis.declaredOwnerIdOrNull();
-        boolean accountEligible = declared != null && accounts.eligibleOwner(declared);
+    /** The reason groups of the unit on this basis with this owner, as the eligibility read computes them. */
+    private static List<ReasonGroup> reasonGroups(String unitId, IntakeBasisFacts basis, EligibilityPolicy.Owner owner) {
         EligibilityPolicy.Basis policyBasis = new EligibilityPolicy.Basis(basis.state(), basis.units().stream()
                 .map(unit -> new EligibilityPolicy.BasisUnit(unit.unitId(), unit.reasons())).toList());
-        EligibilityPolicy.Owner owner = new EligibilityPolicy.Owner(declared, basis.holdings().stream()
-                .map(holding -> new EligibilityPolicy.Holding(holding.userId(), holding.relation(), holding.verification()))
-                .toList(), accountEligible);
         return EligibilityPolicy.reasonGroups(unitId, policyBasis, owner);
     }
 }

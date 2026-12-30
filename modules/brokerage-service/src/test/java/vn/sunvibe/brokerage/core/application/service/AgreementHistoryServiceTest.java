@@ -12,8 +12,10 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.AgreementPeriod;
 import vn.sunvibe.brokerage.core.domain.model.agreement.AgreementStatus;
 import vn.sunvibe.brokerage.core.domain.model.agreement.AgreementVersion;
 import vn.sunvibe.brokerage.core.domain.model.agreement.BrokerageAgreement;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsentWithdrawals;
 import vn.sunvibe.brokerage.core.domain.model.agreement.TransactionType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionStatus;
+import vn.sunvibe.brokerage.core.domain.model.owner.OwnerRef;
 import vn.sunvibe.brokerage.core.domain.repository.AgreementHistoryRow;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryAgreementHistoryRepository;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryAgreementRepository;
@@ -133,6 +135,28 @@ class AgreementHistoryServiceTest {
         assertEquals(List.of(AgreementActorType.SYSTEM, AgreementActorType.OWNER),
                 view.entries().stream().map(AgreementHistoryEntryView::actorType).toList());
         assertEquals(List.of(), staff.calls());
+    }
+
+    /**
+     * RE-7 (brokerage-agreement BR-17, US-4 AC-4): the agreement of a landlord record has no owner's account, so each actor
+     * of its history is staff or the system, also an account whose id is the record's.
+     */
+    @Test
+    void history_recordsAgreement_neverOwner() {
+        BrokerageAgreement recordsAgreement = BrokerageAgreement.load(AGREEMENT, "U1", "P101", "P1",
+                TransactionType.LONG_TERM_RENT, OwnerRef.party(OWNER), LEAD, AgreementStatus.DRAFTING, SALE, T0, T0, 0L,
+                List.of(AgreementVersion.load("V1", 1, VersionStatus.DRAFT, PERIOD, LEAD, "I1", SALE, T0, T0)), null, null,
+                PhotoConsentWithdrawals.NONE);
+        agreements.store(recordsAgreement);
+        histories.add(AGREEMENT, new AgreementHistoryRow("CREATED", 1, STAFF_A, T0));
+        histories.add(AGREEMENT, new AgreementHistoryRow("PAPER_RECORDED", 1, OWNER, T0.plusSeconds(1)));
+        histories.add(AGREEMENT, new AgreementHistoryRow("VERSION_STARTED", 1, null, T0.plusSeconds(2)));
+
+        AgreementHistoryView view = service.history(new AgreementHistoryQuery(AGREEMENT, 0, 50), VIEWER);
+
+        assertEquals(List.of(AgreementActorType.SYSTEM, AgreementActorType.STAFF, AgreementActorType.STAFF),
+                view.entries().stream().map(AgreementHistoryEntryView::actorType).toList());
+        assertEquals(List.of(Set.of(OWNER, STAFF_A)), staff.calls());
     }
 
     /** HS-6 (S7-D8): a stored code the enum does not hold is OTHER; the eighteen codes of the enum are themselves. */

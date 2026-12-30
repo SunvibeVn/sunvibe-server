@@ -71,9 +71,9 @@ class ListingListQueryServiceWindowTest {
     private InMemoryListingRepository listings = new InMemoryListingRepository();
     private StubAdvertisingRightPort rights = new StubAdvertisingRightPort() {
         @Override
-        public UnitDisplayFacts displayFacts(Collection<UnitAgreementPair> pairs) {
+        public UnitDisplayFacts displayFacts(Collection<UnitAgreementPair> pairs, Instant now) {
             readSizes.add(pairs.size());
-            return super.displayFacts(pairs);
+            return super.displayFacts(pairs, now);
         }
     };
     private final StubUnitInventoryPort units = new StubUnitInventoryPort();
@@ -290,8 +290,8 @@ class ListingListQueryServiceWindowTest {
     void listings_standingAnsweredTwice_illegalState() {
         rights = new StubAdvertisingRightPort() {
             @Override
-            public List<AgreementStandingFacts> standings(Collection<String> agreementIds) {
-                List<AgreementStandingFacts> answer = new ArrayList<>(super.standings(agreementIds));
+            public List<AgreementStandingFacts> standings(Collection<String> agreementIds, Instant now) {
+                List<AgreementStandingFacts> answer = new ArrayList<>(super.standings(agreementIds, now));
                 answer.add(answer.getFirst());
                 return answer;
             }
@@ -311,19 +311,19 @@ class ListingListQueryServiceWindowTest {
             int[] reads = {0};
             rights = new StubAdvertisingRightPort() {
                 @Override
-                public List<AgreementStandingFacts> standings(Collection<String> agreementIds) {
+                public List<AgreementStandingFacts> standings(Collection<String> agreementIds, Instant now) {
                     if (failing.equals("standings") && ++reads[0] == 2) {
                         throw down;
                     }
-                    return super.standings(agreementIds);
+                    return super.standings(agreementIds, now);
                 }
 
                 @Override
-                public UnitDisplayFacts displayFacts(Collection<UnitAgreementPair> pairs) {
+                public UnitDisplayFacts displayFacts(Collection<UnitAgreementPair> pairs, Instant now) {
                     if (failing.equals("displayFacts") && ++reads[0] == 2) {
                         throw down;
                     }
-                    return super.displayFacts(pairs);
+                    return super.displayFacts(pairs, now);
                 }
             };
             listings = new InMemoryListingRepository();

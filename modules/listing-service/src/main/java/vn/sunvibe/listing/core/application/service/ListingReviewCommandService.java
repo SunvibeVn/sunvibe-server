@@ -128,7 +128,7 @@ public class ListingReviewCommandService implements ListingReviewCommandUseCase 
         Optional<Long> locked = listings.lockRow(read.listingId());
         ListingRow row = locked.isEmpty() || locked.get() == read.rowVersion() ? read
                 : listings.findRow(read.listingId()).orElseThrow(ListingChangedException::new);
-        Optional<AgreementStandingFacts> standing = standingOf(row.agreementId());
+        Optional<AgreementStandingFacts> standing = standingOf(row.agreementId(), now);
         requireNotArchived(row, standing);
         // listing BR-3: a command acts on the version its caller read; a row that is gone has none
         if (locked.isEmpty() || locked.get() != command.dataVersion()) {
@@ -249,7 +249,7 @@ public class ListingReviewCommandService implements ListingReviewCommandUseCase 
     private UnitLocationResult openUnitLocationInTransaction(UnitLocationOpenCommand command, ListingViewer viewer) {
         Instant now = now();
         ListingRow row = rowOf(command.listingId());
-        Optional<AgreementStandingFacts> standing = standingOf(row.agreementId());
+        Optional<AgreementStandingFacts> standing = standingOf(row.agreementId(), now);
         requireNotArchived(row, standing);
         int revisionNo = revisionNoOf(command.revisionNoOrNull());
         ListingRevision revision = listings.findRevision(row.listingId(), revisionNo)
@@ -317,7 +317,7 @@ public class ListingReviewCommandService implements ListingReviewCommandUseCase 
      * without a lock and converted as the snapshot command converts them; no answer matches nothing.
      */
     private TermsMatch termsMatch(ListingRevision revision, ListingRow row, Instant now) {
-        Optional<AgreementTermsFacts> answer = rights.terms(row.unitId(), row.agreementId());
+        Optional<AgreementTermsFacts> answer = rights.terms(row.unitId(), row.agreementId(), now);
         if (answer.isEmpty()) {
             return RevisionTermsMatchPolicy.match(revision.termsOrNull(), null, null);
         }
@@ -342,8 +342,8 @@ public class ListingReviewCommandService implements ListingReviewCommandUseCase 
         };
     }
 
-    private Optional<AgreementStandingFacts> standingOf(String agreementId) {
-        return rights.standings(List.of(agreementId)).stream()
+    private Optional<AgreementStandingFacts> standingOf(String agreementId, Instant now) {
+        return rights.standings(List.of(agreementId), now).stream()
                 .filter(standing -> agreementId.equals(standing.agreementId()))
                 .findFirst();
     }
