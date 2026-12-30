@@ -298,8 +298,8 @@ app:
     # It never runs beside the legacy direct create: both on stops the start-up.
     intake:
       enabled: ${PROPERTY_INTAKE_ENABLED:false}
-      # The paper path of the owner (property-create paper-owner spec 4.8): off in every environment. Before anybody sets it,
-      # scripts/ops/README.md section C4.
+      # The paper path of the owner (property-create paper-owner spec 4.8): off unless an environment turns it on beside the
+      # intake. Whoever does so follows scripts/ops/README.md section C4 first.
       paper-path:
         enabled: ${PROPERTY_INTAKE_PAPER_PATH_ENABLED:false}
       # Once a day, at 04:15 in Vietnam, the data of landlords that nobody uses ends, and a name and a phone are erased this many
