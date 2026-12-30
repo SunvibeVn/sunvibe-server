@@ -106,9 +106,10 @@ public class IntakeTrailRepositoryAdapter implements IntakeTrailDomainRepository
 
     @Override
     public Set<String> actorsOfLead(String leadId) {
-        return Set.copyOf(jdbc.queryForList("select distinct e.actor_user_id from inventory_intake_events e"
-                + " join inventory_intakes i on i.id = e.intake_id where i.lead_id = ? and e.actor_user_id is not null",
-                String.class, leadId));
+        return Set.copyOf(jdbc.queryForList("select e.actor_user_id from inventory_intake_events e"
+                + " join inventory_intakes i on i.id = e.intake_id where i.lead_id = ? and e.actor_user_id is not null"
+                + " union select p.user_id from inventory_owner_proofs p where p.lead_id = ? and p.user_id is not null",
+                String.class, leadId, leadId));
     }
 
     @Override
@@ -118,11 +119,14 @@ public class IntakeTrailRepositoryAdapter implements IntakeTrailDomainRepository
         }
         Map<String, Set<String>> actors = new HashMap<>();
         if (!leadIds.isEmpty()) {
-            jdbc.query("select distinct i.lead_id, e.actor_user_id from inventory_intake_events e join inventory_intakes i"
-                    + " on i.id = e.intake_id where i.lead_id = any(?) and e.actor_user_id is not null",
+            String[] ids = leadIds.toArray(String[]::new);
+            jdbc.query("select i.lead_id, e.actor_user_id from inventory_intake_events e join inventory_intakes i"
+                    + " on i.id = e.intake_id where i.lead_id = any(?) and e.actor_user_id is not null"
+                    + " union select p.lead_id, p.user_id from inventory_owner_proofs p"
+                    + " where p.lead_id = any(?) and p.user_id is not null",
                     row -> {
                         actors.computeIfAbsent(row.getString(1), lead -> new HashSet<>()).add(row.getString(2));
-                    }, (Object) leadIds.toArray(String[]::new));
+                    }, ids, ids);
         }
         return actors;
     }
