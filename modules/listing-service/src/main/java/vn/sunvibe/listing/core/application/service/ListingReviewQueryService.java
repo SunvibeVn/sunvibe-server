@@ -85,6 +85,7 @@ public class ListingReviewQueryService implements ListingReviewQueryUseCase {
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ReviewQueueView queue(ListingViewer viewer) {
+        Instant now = now();
         // plan E06S4-P6: a viewer outside the four roles that read reviews reads no candidate
         if (!ListingAccessPolicy.mayReadReviews(viewer.expandedAuthorities())) {
             return new ReviewQueueView(List.of(), false);
@@ -100,7 +101,7 @@ public class ListingReviewQueryService implements ListingReviewQueryUseCase {
                 break;
             }
             Map<String, AgreementStandingFacts> standings = new HashMap<>();
-            rights.standings(candidates.stream().map(ReviewCandidate::agreementId).distinct().toList())
+            rights.standings(candidates.stream().map(ReviewCandidate::agreementId).distinct().toList(), now)
                     .forEach(standing -> standings.putIfAbsent(standing.agreementId(), standing));
             Map<String, Set<String>> authors = listings.findAuthors(
                     candidates.stream().map(ReviewCandidate::revisionId).toList());
@@ -156,6 +157,7 @@ public class ListingReviewQueryService implements ListingReviewQueryUseCase {
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public RevisionReviewView review(String listingId, Integer revisionNoOrNull, ListingViewer viewer) {
+        Instant now = now();
         // plan E06S4-P6: a viewer outside the four roles that read reviews gets the one "not found", before any read
         if (!ListingAccessPolicy.mayReadReviews(viewer.expandedAuthorities())) {
             throw new ListingNotFoundException();
@@ -164,15 +166,14 @@ public class ListingReviewQueryService implements ListingReviewQueryUseCase {
         int revisionNo = revisionNoOf(revisionNoOrNull);
         ListingRevision revision = listings.findRevision(row.listingId(), revisionNo)
                 .orElseThrow(ListingNotFoundException::new);
-        Optional<AgreementStandingFacts> standing = standingOf(row.agreementId());
+        Optional<AgreementStandingFacts> standing = standingOf(row.agreementId(), now);
         boolean ended = standing.map(AgreementStandingFacts::ended).orElse(true);
         String assignee = standing.map(AgreementStandingFacts::basisLeadAssigneeIdOrNull).orElse(null);
         Set<String> authors = listings.findAuthors(Set.of(revision.id())).getOrDefault(revision.id(), Set.of());
         List<ReviewIneligibility> reasons = ListingReviewPolicy.ineligibility(viewer.expandedAuthorities(),
                 viewer.userId(), assignee, authors, revision.status(),
                 row.storedState().effective(ended) == ListingState.ARCHIVED);
-        Instant now = now();
-        Optional<AdvertisingReviewFacts> answer = rights.review(row.unitId(), row.agreementId());
+        Optional<AdvertisingReviewFacts> answer = rights.review(row.unitId(), row.agreementId(), now);
         RevisionReviewView.Advertising advertising = answer.map(facts -> advertisingOf(facts, now)).orElse(null);
         TermsMatch termsMatch = advertising == null
                 ? RevisionTermsMatchPolicy.match(revision.termsOrNull(), null, null)
@@ -191,9 +192,10 @@ public class ListingReviewQueryService implements ListingReviewQueryUseCase {
      */
     @Override
     public RevisionDecisionView decision(String listingId, Integer revisionNoOrNull, ListingViewer viewer) {
+        Instant now = now();
         ListingRow row = rowOf(listingId);
         // a standing E05 no longer returns has no assignee
-        String assignee = standingOf(row.agreementId()).map(AgreementStandingFacts::basisLeadAssigneeIdOrNull)
+        String assignee = standingOf(row.agreementId(), now).map(AgreementStandingFacts::basisLeadAssigneeIdOrNull)
                 .orElse(null);
         if (!ListingAccessPolicy.mayReadListing(viewer.expandedAuthorities(), viewer.userId(), assignee)) {
             throw new ListingNotFoundException();
@@ -268,8 +270,8 @@ public class ListingReviewQueryService implements ListingReviewQueryUseCase {
         return revisionNoOrNull;
     }
 
-    private Optional<AgreementStandingFacts> standingOf(String agreementId) {
-        return rights.standings(List.of(agreementId)).stream()
+    private Optional<AgreementStandingFacts> standingOf(String agreementId, Instant now) {
+        return rights.standings(List.of(agreementId), now).stream()
                 .filter(standing -> agreementId.equals(standing.agreementId()))
                 .findFirst();
     }

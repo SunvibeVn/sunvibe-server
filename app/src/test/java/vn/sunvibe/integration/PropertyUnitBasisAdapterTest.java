@@ -1,6 +1,7 @@
 package vn.sunvibe.integration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -8,6 +9,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import vn.sunvibe.brokerage.core.application.shared.external.property.IntakeBasisFacts;
+import vn.sunvibe.brokerage.core.application.shared.external.property.OwnerIdentityFacts;
 import vn.sunvibe.brokerage.core.application.shared.external.property.PropertyOwnerFacts;
 import vn.sunvibe.brokerage.core.application.shared.external.property.UnitBasisFacts;
 import vn.sunvibe.property.core.application.usecase.intake.PropertyOwnerView;
@@ -52,10 +54,39 @@ class PropertyUnitBasisAdapterTest {
 	void ownersOf_declaredOwnerAndHoldingsTranslated() {
 		List<PropertyOwnerFacts> facts = adapter.ownersOf(List.of("PR1", "PR2"));
 
-		assertEquals(List.of(new PropertyOwnerFacts("PR1", "O1", List.of(
-						new IntakeBasisFacts.Holding("O1", "OWNER", "UNVERIFIED"),
-						new IntakeBasisFacts.Holding("C1", "CO_OWNER", "VERIFIED"))),
+		assertEquals(List.of(new PropertyOwnerFacts("PR1", new OwnerIdentityFacts("USER", "O1"), List.of(
+						new IntakeBasisFacts.Holding(new OwnerIdentityFacts("USER", "O1"), "OWNER", "UNVERIFIED"),
+						new IntakeBasisFacts.Holding(new OwnerIdentityFacts("USER", "C1"), "CO_OWNER", "VERIFIED"))),
 				new PropertyOwnerFacts("PR2", null, List.of())), facts);
 		assertEquals(List.of("ownershipOf [PR1, PR2]"), calls);
+	}
+
+	/** OW-9 (E05-S12 spec S12-D3): a landlord record arrives as one, on the home and on its rows. */
+	@Test
+	void ownersOf_recordOwnerAndRows_typeAndIdCopied() {
+		PropertyOwnerFacts facts = ownersOf(new PropertyOwnershipView("PR1", null, List.of(
+				new PropertyOwnershipView.Holding(null, "OWNER", "VERIFIED", PropertyOwnerView.party("R")),
+				new PropertyOwnershipView.Holding("C1", "CO_OWNER", "UNVERIFIED", PropertyOwnerView.user("C1"))),
+				PropertyOwnerView.party("R")));
+
+		assertEquals(new OwnerIdentityFacts("PARTY", "R"), facts.ownerOrNull());
+		assertEquals(List.of(new IntakeBasisFacts.Holding(new OwnerIdentityFacts("PARTY", "R"), "OWNER", "VERIFIED"),
+				new IntakeBasisFacts.Holding(new OwnerIdentityFacts("USER", "C1"), "CO_OWNER", "UNVERIFIED")), facts.holdings());
+	}
+
+	/** OW-9: an owner that property does not know, of the home or of a row, stays missing. */
+	@Test
+	void ownersOf_noOwner_missing() {
+		PropertyOwnerFacts facts = ownersOf(new PropertyOwnershipView("PR1", null,
+				List.of(new PropertyOwnershipView.Holding(null, "OWNER", "VERIFIED", null)), null));
+
+		assertNull(facts.ownerOrNull());
+		assertEquals(List.of(new IntakeBasisFacts.Holding(null, "OWNER", "VERIFIED")), facts.holdings());
+	}
+
+	/** The facts brokerage gets of a property that property-service publishes like this. */
+	private static PropertyOwnerFacts ownersOf(PropertyOwnershipView published) {
+		return new PropertyUnitBasisAdapter(unitIds -> List.of(), propertyIds -> List.of(published))
+				.ownersOf(List.of(published.propertyId())).getFirst();
 	}
 }

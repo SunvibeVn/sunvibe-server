@@ -1,5 +1,6 @@
 package vn.sunvibe.brokerage.core.domain.model.agreement;
 
+import vn.sunvibe.brokerage.core.domain.model.owner.OwnerRef;
 import vn.sunvibe.brokerage.core.domain.policy.agreement.VersionSendRules;
 
 import java.time.Instant;
@@ -26,7 +27,7 @@ public final class BrokerageAgreement {
     private final String unitCodeOrNull;
     private final String propertyId;
     private final TransactionType transactionType;
-    private final String ownerUserId;
+    private final OwnerRef owner;
     private final String basisLeadId;
     private final AgreementStatus status;
     private final String createdByUserId;
@@ -39,7 +40,7 @@ public final class BrokerageAgreement {
     private final PhotoConsentWithdrawals photoConsentWithdrawals;
 
     private BrokerageAgreement(String id, String unitId, String unitCodeOrNull, String propertyId,
-                               TransactionType transactionType, String ownerUserId, String basisLeadId,
+                               TransactionType transactionType, OwnerRef owner, String basisLeadId,
                                AgreementStatus status, String createdByUserId, Instant createdAt, Instant updatedAt,
                                Long rowVersionOrNull, List<AgreementVersion> versions, Instant endedAtOrNull,
                                AgreementTermination terminationOrNull,
@@ -49,7 +50,7 @@ public final class BrokerageAgreement {
         this.unitCodeOrNull = unitCodeOrNull;
         this.propertyId = required(propertyId, "propertyId");
         this.transactionType = required(transactionType, "transactionType");
-        this.ownerUserId = required(ownerUserId, "ownerUserId");
+        this.owner = required(owner, "owner");
         this.basisLeadId = required(basisLeadId, "basisLeadId");
         this.status = required(status, "status");
         this.createdByUserId = required(createdByUserId, "createdByUserId");
@@ -73,20 +74,23 @@ public final class BrokerageAgreement {
 
     /**
      * A new agreement in the state DRAFTING with its version 1 DRAFT (brokerage-agreement US-1 AC-3, BR-5), drafted by
-     * the actor on the lead's basis.
+     * the actor on the lead's basis. The landlord, an account or a landlord record, never changes afterwards (BR-4).
      */
     public static BrokerageAgreement create(String id, String unitId, String unitCodeOrNull, String propertyId,
-                                            TransactionType type, String ownerUserId, String basisLeadId,
+                                            TransactionType type, OwnerRef owner, String basisLeadId,
                                             String basisIntakeId, String versionId, AgreementPeriod period,
                                             String actorUserId, Instant now) {
         AgreementVersion first = AgreementVersion.load(versionId, 1, VersionStatus.DRAFT, period, basisLeadId,
                 basisIntakeId, actorUserId, now, now);
-        return new BrokerageAgreement(id, unitId, unitCodeOrNull, propertyId, type, ownerUserId, basisLeadId,
+        return new BrokerageAgreement(id, unitId, unitCodeOrNull, propertyId, type, owner, basisLeadId,
                 AgreementStatus.DRAFTING, actorUserId, now, now, null, List.of(first), null, null,
                 PhotoConsentWithdrawals.NONE);
     }
 
-    /** Rebuilds a stored agreement in any state, its versions by number, with no end and no termination record. */
+    /**
+     * Rebuilds a stored agreement of an account in any state, its versions by number, with no end and no termination
+     * record.
+     */
     public static BrokerageAgreement load(String id, String unitId, String unitCodeOrNull, String propertyId,
                                           TransactionType type, String ownerUserId, String basisLeadId,
                                           AgreementStatus status, String createdByUserId, Instant createdAt,
@@ -96,8 +100,8 @@ public final class BrokerageAgreement {
     }
 
     /**
-     * Rebuilds a stored agreement in any state with its end (E05-S8 spec 5.1) and no photo withdrawal: a final row stored
-     * without its end loads with null in those fields, its status kept.
+     * Rebuilds a stored agreement of an account in any state with its end (E05-S8 spec 5.1) and no photo withdrawal: a
+     * final row stored without its end loads with null in those fields, its status kept.
      *
      * @throws IllegalStateException an end on an agreement that has not ended, or a termination record on one that was
      *                               not terminated
@@ -107,26 +111,27 @@ public final class BrokerageAgreement {
                                           AgreementStatus status, String createdByUserId, Instant createdAt,
                                           Instant updatedAt, Long rowVersion, List<AgreementVersion> versions,
                                           Instant endedAtOrNull, AgreementTermination terminationOrNull) {
-        return load(id, unitId, unitCodeOrNull, propertyId, type, ownerUserId, basisLeadId, status, createdByUserId,
-                createdAt, updatedAt, rowVersion, versions, endedAtOrNull, terminationOrNull,
+        return load(id, unitId, unitCodeOrNull, propertyId, type, OwnerRef.user(ownerUserId), basisLeadId, status,
+                createdByUserId, createdAt, updatedAt, rowVersion, versions, endedAtOrNull, terminationOrNull,
                 PhotoConsentWithdrawals.NONE);
     }
 
     /**
-     * Rebuilds a stored agreement in any state with its end and its latest photo withdrawal dates (E05-S9b spec S9b-D3),
-     * the only form that reads a stored row: the others would drop the dates on the next save.
+     * Rebuilds a stored agreement in any state with its landlord, an account or a landlord record (brokerage-agreement
+     * BR-4), its end and its latest photo withdrawal dates (E05-S9b spec S9b-D3), the only form that reads a stored row:
+     * the others would drop the dates on the next save.
      *
      * @throws IllegalStateException an end on an agreement that has not ended, a termination record on one that was not
      *                               terminated, or no photo withdrawal value ({@link PhotoConsentWithdrawals#NONE} when
      *                               no item was withdrawn)
      */
     public static BrokerageAgreement load(String id, String unitId, String unitCodeOrNull, String propertyId,
-                                          TransactionType type, String ownerUserId, String basisLeadId,
+                                          TransactionType type, OwnerRef owner, String basisLeadId,
                                           AgreementStatus status, String createdByUserId, Instant createdAt,
                                           Instant updatedAt, Long rowVersion, List<AgreementVersion> versions,
                                           Instant endedAtOrNull, AgreementTermination terminationOrNull,
                                           PhotoConsentWithdrawals photoConsentWithdrawals) {
-        return new BrokerageAgreement(id, unitId, unitCodeOrNull, propertyId, type, ownerUserId, basisLeadId, status,
+        return new BrokerageAgreement(id, unitId, unitCodeOrNull, propertyId, type, owner, basisLeadId, status,
                 createdByUserId, createdAt, updatedAt, rowVersion, versions, endedAtOrNull, terminationOrNull,
                 photoConsentWithdrawals);
     }
@@ -158,7 +163,7 @@ public final class BrokerageAgreement {
                 .map(version -> version == draft ? draft.withDraftContent(period, photoConsent, terms, fee, now)
                         : version)
                 .toList();
-        return new BrokerageAgreement(id, unitId, unitCodeOrNull, propertyId, transactionType, ownerUserId, basisLeadId,
+        return new BrokerageAgreement(id, unitId, unitCodeOrNull, propertyId, transactionType, owner, basisLeadId,
                 status, createdByUserId, createdAt, now, rowVersionOrNull, edited, endedAtOrNull, terminationOrNull,
                 photoConsentWithdrawals);
     }
@@ -181,7 +186,7 @@ public final class BrokerageAgreement {
         List<AgreementVersion> sent = versions.stream()
                 .map(version -> version == draft ? draft.sent(now) : version)
                 .toList();
-        return new BrokerageAgreement(id, unitId, unitCodeOrNull, propertyId, transactionType, ownerUserId, basisLeadId,
+        return new BrokerageAgreement(id, unitId, unitCodeOrNull, propertyId, transactionType, owner, basisLeadId,
                 AgreementStatus.AWAITING_CONFIRMATION, createdByUserId, createdAt, now, rowVersionOrNull, sent,
                 endedAtOrNull, terminationOrNull, photoConsentWithdrawals);
     }
@@ -502,7 +507,7 @@ public final class BrokerageAgreement {
         if (!status.isUnfinished()) {
             throw new IllegalStateException("A photo withdrawal is not recorded on an agreement that ended.");
         }
-        return new BrokerageAgreement(id, unitId, unitCodeOrNull, propertyId, transactionType, ownerUserId, basisLeadId,
+        return new BrokerageAgreement(id, unitId, unitCodeOrNull, propertyId, transactionType, owner, basisLeadId,
                 status, createdByUserId, createdAt, now, rowVersionOrNull, versions, endedAtOrNull, terminationOrNull,
                 photoConsentWithdrawals.with(withdrawal.type(), withdrawal.reportedOn()));
     }
@@ -560,7 +565,7 @@ public final class BrokerageAgreement {
     }
 
     private BrokerageAgreement withVersions(AgreementStatus newStatus, Instant now, List<AgreementVersion> newVersions) {
-        return new BrokerageAgreement(id, unitId, unitCodeOrNull, propertyId, transactionType, ownerUserId, basisLeadId,
+        return new BrokerageAgreement(id, unitId, unitCodeOrNull, propertyId, transactionType, owner, basisLeadId,
                 newStatus, createdByUserId, createdAt, now, rowVersionOrNull, newVersions, endedAtOrNull,
                 terminationOrNull, photoConsentWithdrawals);
     }
@@ -575,7 +580,7 @@ public final class BrokerageAgreement {
                 .map(version -> version.getStatus().isPending() && cancels.test(version) ? version.cancelled(now)
                         : version)
                 .toList();
-        return new BrokerageAgreement(id, unitId, unitCodeOrNull, propertyId, transactionType, ownerUserId, basisLeadId,
+        return new BrokerageAgreement(id, unitId, unitCodeOrNull, propertyId, transactionType, owner, basisLeadId,
                 finalStatus, createdByUserId, createdAt, now, rowVersionOrNull, after, endedAt, terminationOrNull,
                 photoConsentWithdrawals);
     }
@@ -648,8 +653,14 @@ public final class BrokerageAgreement {
         return transactionType;
     }
 
-    public String getOwnerUserId() {
-        return ownerUserId;
+    /** The landlord the agreement was made with, an account or a landlord record (brokerage-agreement BR-4). */
+    public OwnerRef getOwner() {
+        return owner;
+    }
+
+    /** The user id of the landlord's account; null when the landlord is a landlord record. */
+    public String getOwnerUserIdOrNull() {
+        return owner.userIdOrNull();
     }
 
     public String getBasisLeadId() {

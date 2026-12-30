@@ -274,29 +274,29 @@ class ListingFreshnessQueryServiceTest {
         }
 
         @Override
-        public List<AgreementStandingFacts> standings(Collection<String> agreementIds) {
+        public List<AgreementStandingFacts> standings(Collection<String> agreementIds, Instant now) {
             standingsSizes.add(agreementIds.size());
-            return delegate.standings(agreementIds);
+            return delegate.standings(agreementIds, now);
         }
 
         @Override
-        public Optional<AdvertisingAnswerFacts> answer(String unitId, String agreementId) {
-            return delegate.answer(unitId, agreementId);
+        public Optional<AdvertisingAnswerFacts> answer(String unitId, String agreementId, Instant now) {
+            return delegate.answer(unitId, agreementId, now);
         }
 
         @Override
-        public Optional<AdvertisingAnswerFacts> answerUnderShareLock(String unitId, String agreementId) {
-            return delegate.answerUnderShareLock(unitId, agreementId);
+        public Optional<AdvertisingAnswerFacts> answerUnderShareLock(String unitId, String agreementId, Instant now) {
+            return delegate.answerUnderShareLock(unitId, agreementId, now);
         }
 
         @Override
-        public Optional<AgreementTermsFacts> terms(String unitId, String agreementId) {
-            return delegate.terms(unitId, agreementId);
+        public Optional<AgreementTermsFacts> terms(String unitId, String agreementId, Instant now) {
+            return delegate.terms(unitId, agreementId, now);
         }
 
         @Override
-        public Optional<AdvertisingReviewFacts> review(String unitId, String agreementId) {
-            return delegate.review(unitId, agreementId);
+        public Optional<AdvertisingReviewFacts> review(String unitId, String agreementId, Instant now) {
+            return delegate.review(unitId, agreementId, now);
         }
     }
 }

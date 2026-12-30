@@ -82,10 +82,11 @@ public class ListingQueryService implements ListingQueryUseCase {
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ListingView listing(String listingId, ListingViewer viewer) {
+        Instant now = now();
         requireWellFormed(listingId);
         ListingRow row = listings.findRow(listingId).orElseThrow(ListingNotFoundException::new);
         // listing-publish E06-S1 spec E06S1-D5: a standing E05 no longer returns reads as ended, with no assignee
-        Optional<AgreementStandingFacts> standing = standingOf(row.agreementId());
+        Optional<AgreementStandingFacts> standing = standingOf(row.agreementId(), now);
         boolean ended = standing.map(AgreementStandingFacts::ended).orElse(true);
         String assignee = standing.map(AgreementStandingFacts::basisLeadAssigneeIdOrNull).orElse(null);
         // listing BR-5, BR-16: reviewers and managers read every listing, a SALE only while the current assignee
@@ -114,9 +115,10 @@ public class ListingQueryService implements ListingQueryUseCase {
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ListingRevisionView revision(String listingId, Integer revisionNoOrNull, ListingViewer viewer) {
+        Instant now = now();
         requireWellFormed(listingId);
         ListingRow row = listings.findRow(listingId).orElseThrow(ListingNotFoundException::new);
-        String assignee = standingOf(row.agreementId()).map(AgreementStandingFacts::basisLeadAssigneeIdOrNull)
+        String assignee = standingOf(row.agreementId(), now).map(AgreementStandingFacts::basisLeadAssigneeIdOrNull)
                 .orElse(null);
         if (!ListingAccessPolicy.mayReadListing(viewer.expandedAuthorities(), viewer.userId(), assignee)
                 || revisionNoOrNull == null) {
@@ -128,7 +130,7 @@ public class ListingQueryService implements ListingQueryUseCase {
         // its photos count as they stand at this read (E06-S11 spec 3.4)
         List<RevisionViolation> problems = revision.status() == RevisionStatus.DRAFT
                 ? RevisionSubmitRules.violations(revision.content(), revision.termsOrNull(),
-                listings.findDraftPhotos(listingId, revision.revisionNo(), now()))
+                listings.findDraftPhotos(listingId, revision.revisionNo(), now))
                 : List.of();
         return new ListingRevisionView(row.listingId(), revision.revisionNo(), revision.status(), revision.createdAt(),
                 revision.updatedAt(), revision.content(), revision.termsOrNull(), revision.unitSnapshotOrNull(),
@@ -142,19 +144,19 @@ public class ListingQueryService implements ListingQueryUseCase {
      */
     @Override
     public TermsSourcesView termsSources(String listingId, ListingViewer viewer) {
+        Instant now = now();
         requireWellFormed(listingId);
         ListingRow row = listings.findRow(listingId).orElseThrow(ListingNotFoundException::new);
-        AgreementStandingFacts standing = standingOf(row.agreementId())
+        AgreementStandingFacts standing = standingOf(row.agreementId(), now)
                 .filter(found -> ListingAccessPolicy.mayDraft(viewer.expandedAuthorities(), viewer.userId(),
                         found.basisLeadAssigneeIdOrNull()))
                 .orElseThrow(ListingNotFoundException::new);
-        Optional<AgreementTermsFacts> answer = rights.terms(row.unitId(), row.agreementId());
+        Optional<AgreementTermsFacts> answer = rights.terms(row.unitId(), row.agreementId(), now);
         boolean ended = standing.ended() || answer.map(AgreementTermsFacts::ended).orElse(false);
         if (ended || answer.isEmpty()) {
             return new TermsSourcesView(ended, null, null);
         }
         AgreementTermsFacts facts = answer.get();
-        Instant now = AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
         RevisionTerms inEffect = facts.inEffectOrNull() == null ? null
                 : ListingCommandService.snapshotOf(facts.inEffectOrNull(), TermsSource.IN_EFFECT, null, now);
         RevisionTerms pending = facts.pendingOrNull() == null ? null
@@ -165,8 +167,9 @@ public class ListingQueryService implements ListingQueryUseCase {
 
     @Override
     public AgreementListingsView ofAgreement(String agreementId, ListingViewer viewer) {
+        Instant now = now();
         requireWellFormed(agreementId);
-        AgreementStandingFacts standing = standingOf(agreementId).orElseThrow(ListingNotFoundException::new);
+        AgreementStandingFacts standing = standingOf(agreementId, now).orElseThrow(ListingNotFoundException::new);
         String assignee = standing.basisLeadAssigneeIdOrNull();
         // E05's own agreement page scope (brokerage-agreement brief section 2): managers every agreement, a SALE only
         // while the current assignee; LISTING_REVIEWER has no right here
@@ -175,7 +178,7 @@ public class ListingQueryService implements ListingQueryUseCase {
         }
         ListingRowPage page = listings.findNewestByAgreement(agreementId, NEWEST);
         boolean hasOpen = listings.hasOpen(agreementId);
-        Optional<AdvertisingAnswerFacts> answer = rights.answer(standing.unitId(), agreementId);
+        Optional<AdvertisingAnswerFacts> answer = rights.answer(standing.unitId(), agreementId, now);
         List<AgreementReasonGroup> reasonGroups = ListingCreatePolicy.refusals(standing.ended(),
                 answer.map(ListingQueryService::toDomain).orElse(null));
         // the same steps as the create's after the request shape (spec 3.3); the command decides
@@ -202,9 +205,10 @@ public class ListingQueryService implements ListingQueryUseCase {
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ListingFreshnessView freshness(String listingId, ListingViewer viewer) {
+        Instant now = now();
         requireWellFormed(listingId);
         ListingRow row = listings.findRow(listingId).orElseThrow(ListingNotFoundException::new);
-        String assignee = standingOf(row.agreementId()).map(AgreementStandingFacts::basisLeadAssigneeIdOrNull)
+        String assignee = standingOf(row.agreementId(), now).map(AgreementStandingFacts::basisLeadAssigneeIdOrNull)
                 .orElse(null);
         // listing BR-5, BR-16: reviewers and managers read every listing, a SALE only while the current assignee
         if (!ListingAccessPolicy.mayReadListing(viewer.expandedAuthorities(), viewer.userId(), assignee)) {
@@ -212,7 +216,6 @@ public class ListingQueryService implements ListingQueryUseCase {
         }
         FreshnessSummary summary = listings.findFreshnessSummary(listingId);
         Optional<FreshnessRecord> latest = listings.findLatestFreshnessRecord(listingId);
-        Instant now = now();
         LocalDate confirmedOn = summary.confirmedOnOrNull();
         return new ListingFreshnessView(row.listingId(), confirmedOn,
                 confirmedOn == null ? null : FreshnessPolicy.reconfirmFrom(confirmedOn),
@@ -248,7 +251,7 @@ public class ListingQueryService implements ListingQueryUseCase {
                 break;
             }
             Map<String, AgreementStandingFacts> standings = new HashMap<>();
-            rights.standings(evaluated.stream().map(ReconfirmationCandidate::agreementId).distinct().toList())
+            rights.standings(evaluated.stream().map(ReconfirmationCandidate::agreementId).distinct().toList(), now)
                     .forEach(standing -> standings.putIfAbsent(standing.agreementId(), standing));
             for (ReconfirmationCandidate candidate : evaluated) {
                 AgreementStandingFacts standing = standings.get(candidate.agreementId());
@@ -284,8 +287,8 @@ public class ListingQueryService implements ListingQueryUseCase {
         return AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
     }
 
-    private Optional<AgreementStandingFacts> standingOf(String agreementId) {
-        return rights.standings(List.of(agreementId)).stream()
+    private Optional<AgreementStandingFacts> standingOf(String agreementId, Instant now) {
+        return rights.standings(List.of(agreementId), now).stream()
                 .filter(standing -> agreementId.equals(standing.agreementId()))
                 .findFirst();
     }

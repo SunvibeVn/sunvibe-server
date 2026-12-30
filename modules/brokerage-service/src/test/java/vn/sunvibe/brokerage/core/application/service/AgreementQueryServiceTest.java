@@ -11,6 +11,7 @@ import vn.sunvibe.brokerage.core.application.query.OwnerAgreementsView;
 import vn.sunvibe.brokerage.core.application.query.SurveyTermsView;
 import vn.sunvibe.brokerage.core.application.shared.external.property.IntakeBasisFacts;
 import vn.sunvibe.brokerage.core.application.shared.external.property.IntakeOriginFacts;
+import vn.sunvibe.brokerage.core.application.shared.external.property.OwnerIdentityFacts;
 import vn.sunvibe.brokerage.core.application.shared.external.property.PropertyOwnerFacts;
 import vn.sunvibe.brokerage.core.application.shared.external.property.UnitBasisFacts;
 import vn.sunvibe.brokerage.core.application.shared.external.property.UnitLocationFacts;
@@ -41,6 +42,7 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.PaperRecord;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsent;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsentWithdrawal;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsentWithdrawalType;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsentWithdrawals;
 import vn.sunvibe.brokerage.core.domain.model.agreement.RecordingStatement;
 import vn.sunvibe.brokerage.core.domain.model.agreement.SignedDocument;
 import vn.sunvibe.brokerage.core.domain.model.agreement.StopAction;
@@ -48,6 +50,7 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.TransactionType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionStatus;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionTerms;
 import vn.sunvibe.brokerage.core.domain.model.agreement.WithdrawalChannel;
+import vn.sunvibe.brokerage.core.domain.model.owner.OwnerRef;
 import vn.sunvibe.brokerage.core.testsupport.FixedAgreementSwitches;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryAgreementRepository;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryAgreementSuspensionRepository;
@@ -382,6 +385,49 @@ class AgreementQueryServiceTest {
         assertEquals(List.of(), trail.accesses());
     }
 
+    /**
+     * OW-10, US-2 AC-1: a signed-in caller is asked whether they may sign in, not only whether they are staff, so an owner
+     * who is locked and holds no staff role gets an empty list too, and nothing is read after that question.
+     */
+    @Test
+    void ownerAgreements_callerCannotSignInNotStaff_emptyNothingRead() {
+        InMemoryAgreementRepository owned = new InMemoryAgreementRepository()
+                .store(owned("01JAGREEMENTA0000000000001", "U1", "P101", AgreementStatus.AWAITING_CONFIRMATION,
+                        List.of(sent(1, VersionStatus.AWAITING_OWNER, now().minus(1, ChronoUnit.HOURS), null))));
+        accounts.cannotSignIn(OWNER);
+
+        OwnerAgreementsView view = ownerService(owned).ownerAgreements(OWNER);
+
+        assertEquals(new OwnerAgreementsView(List.of(), false), view);
+        assertEquals(List.of("account " + OWNER), calls);
+        assertEquals(List.of(), owned.calls());
+        assertEquals(List.of(), locations.calls());
+        assertEquals(List.of(), trail.accesses());
+    }
+
+    /**
+     * RE-6 (brokerage-agreement US-2 AC-2, BR-17): a caller's list holds the agreements of their account only; that of a
+     * landlord record whose id is the caller's user id is left out, and only the caller's own is logged as read.
+     */
+    @Test
+    void ownerAgreements_recordWithTheCallersId_leftOut() {
+        Instant sentAt = now().minus(1, ChronoUnit.HOURS);
+        InMemoryAgreementRepository owned = new InMemoryAgreementRepository()
+                .store(owned("01JAGREEMENTA0000000000001", "U1", "P101", AgreementStatus.AWAITING_CONFIRMATION,
+                        List.of(sent(1, VersionStatus.AWAITING_OWNER, sentAt, null))))
+                .store(BrokerageAgreement.load("01JAGREEMENTA0000000000002", "U2", "P102", "P1",
+                        TransactionType.LONG_TERM_RENT, OwnerRef.party(OWNER), LEAD, AgreementStatus.AWAITING_CONFIRMATION,
+                        SALE, CREATED, CREATED, 1L, List.of(sent(1, VersionStatus.AWAITING_OWNER, sentAt, null)), null,
+                        null, PhotoConsentWithdrawals.NONE));
+
+        OwnerAgreementsView view = ownerService(owned).ownerAgreements(OWNER);
+
+        assertEquals(List.of("01JAGREEMENTA0000000000001"),
+                view.items().stream().map(OwnerAgreementView::agreementId).toList());
+        assertEquals(List.of("01JAGREEMENTA0000000000001"),
+                trail.accesses().stream().map(RecordingAgreementTrail.Access::agreementId).toList());
+    }
+
     @Test
     void ownerAgreements_fiftyOne_fiftyAndMore() {
         InMemoryAgreementRepository owned = new InMemoryAgreementRepository();
@@ -496,7 +542,7 @@ class AgreementQueryServiceTest {
         assertEquals(VersionStatus.EFFECTIVE, view.versions().getFirst().status());
         assertEquals(ActivationDecisionType.ACTIVATED, view.versions().getFirst().activationOrNull().type());
         assertEquals(List.of("forUnits [U1]", "ownersOf [P1]"), unitBases.calls());
-        assertEquals(List.of("eligibleOwners [" + OWNER + "]"), eligibility.calls());
+        assertEquals(List.of("nonStaffAccounts [" + OWNER + "]"), eligibility.calls());
         assertEquals(1, trail.accesses().size());
     }
 
@@ -848,8 +894,9 @@ class AgreementQueryServiceTest {
 
     /** Read 1 maps U1 on intake I1 (usable, no reason), read 1b gives P1's owner O, and O is an eligible owner. */
     private void conditionsHold() {
+        OwnerIdentityFacts landlord = new OwnerIdentityFacts("USER", OWNER);
         unitBases.unit(new UnitBasisFacts("U1", "P1", List.of(new UnitBasisFacts.Entry("I1", "USABLE", List.of()))))
-                .owner(new PropertyOwnerFacts("P1", OWNER, List.of(new IntakeBasisFacts.Holding(OWNER, "OWNER",
+                .owner(new PropertyOwnerFacts("P1", landlord, List.of(new IntakeBasisFacts.Holding(landlord, "OWNER",
                         "UNVERIFIED"))));
         eligibility.eligible(OWNER);
     }

@@ -5,15 +5,15 @@ import java.util.List;
 /**
  * The intake basis of a lead: its latest COMPLETED intake, read at one moment.
  *
- * @param intakeId              the intake row
- * @param propertyId            its result property
- * @param state                 its readiness state (USABLE, SUSPENDED, ENDED), as property-service names it
- * @param units                 the units it maps, in the readiness order
- * @param declaredOwnerIdOrNull the declared owner of the property; null when it has none
- * @param holdings              every ownership row of the property valid today, any relation and verification
+ * @param intakeId    the intake row
+ * @param propertyId  its result property
+ * @param state       its readiness state (USABLE, SUSPENDED, ENDED), as property-service names it
+ * @param units       the units it maps, in the readiness order
+ * @param ownerOrNull the owner of the property, an account or a landlord record; null when property-service knows none
+ * @param holdings    every ownership row of the property valid today, any relation and verification
  */
 public record IntakeBasisFacts(String intakeId, String propertyId, String state, List<Unit> units,
-                               String declaredOwnerIdOrNull, List<Holding> holdings) {
+                               OwnerIdentityFacts ownerOrNull, List<Holding> holdings) {
 
     public IntakeBasisFacts {
         units = List.copyOf(units);
@@ -40,10 +40,14 @@ public record IntakeBasisFacts(String intakeId, String propertyId, String state,
         }
     }
 
-    /** One ownership row valid today, its values as stored. */
-    public record Holding(String userId, String relation, String verification) {
+    /**
+     * One ownership row valid today, its values as stored.
+     *
+     * @param ownerOrNull whom the row names, an account or a landlord record; null when property-service does not say
+     */
+    public record Holding(OwnerIdentityFacts ownerOrNull, String relation, String verification) {
 
-        /** brokerage-agreement BR-17: a user id stays out of the text. */
+        /** brokerage-agreement BR-17: whom the row names stays out of the text. */
         @Override
         public String toString() {
             return "Holding[hidden]";

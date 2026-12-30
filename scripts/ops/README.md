@@ -175,8 +175,9 @@ account on, the way back is a corrected release (forward), or a restore, which l
 (section 10). An older image runs on the newer schema only above every floor: those of B1 to E and section 7, and from
 the first start on never below W19 (auth-email-access spec 7.5), whose older code writes accounts without the keys that
 keep one number to one account. For agreements section 7 holds the floor of E05-S11 ("Agreements before a rollback below
-E05-S11") and the check of E05-S9b ("The photo permission before a rollback below E05-S9b"): ask before a rollback below
-any other of their slices. **Switch off, stop every instance, then read the floor numbers**; a number read while the API
+E05-S11"), the check of E05-S9b ("The photo permission before a rollback below E05-S9b") and the floor of E05-S12
+("Agreements of a landlord record before a rollback below E05-S12"): ask before a rollback below any other of their
+slices. **Switch off, stop every instance, then read the floor numbers**; a number read while the API
 runs does not count.
 
 **Cannot be undone:** a mail that was sent; what a person saw while a switch was on; a floor once it is passed.
@@ -1020,6 +1021,12 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
     version that was locked so: a manager refuses it once its paper is recorded, or it lapses. The Sale then opens a new
     draft and writes the name in Vietnamese. One that was activated keeps the name until a new version or the end of the
     agreement.
+- **Agreements of a landlord record before a rollback below E05-S12** (E05-S12 spec S12-D14): since E05-S12 an agreement
+  can belong to a landlord record of the intake instead of an account. Older code cannot load such an agreement: its
+  detail, every page of the agreement list and every read of listings that includes it fail. Count once every instance
+  has stopped. This must answer 0, otherwise roll forward:
+  `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM brokerage_agreements WHERE owner_party_id IS NOT
+  NULL;"` The column stays; it does not disturb the older code.
 - **The staff phone read before the paper path is turned on** (property-create paper-owner spec 7.5; SV-353), and every
   quarter after that. Its switch: section C4.
   1. How many accounts there are, and how many have a `username` and no `phone_key`:

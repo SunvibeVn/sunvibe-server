@@ -22,6 +22,7 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsentWithdrawals;
 import vn.sunvibe.brokerage.core.domain.model.agreement.SignedDocument;
 import vn.sunvibe.brokerage.core.domain.model.agreement.TermsDeposit;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionTerms;
+import vn.sunvibe.brokerage.core.domain.model.owner.OwnerRef;
 import vn.sunvibe.brokerage.core.infrastructure.persistence.entity.AgreementVersionEntity;
 import vn.sunvibe.brokerage.core.infrastructure.persistence.entity.AgreementVersionFeeEntity;
 import vn.sunvibe.brokerage.core.infrastructure.persistence.entity.AgreementVersionFeeKey;
@@ -52,7 +53,8 @@ public class AgreementEntityMapper {
                 .unitCode(agreement.getUnitCodeOrNull())
                 .propertyId(agreement.getPropertyId())
                 .transactionType(agreement.getTransactionType())
-                .ownerUserId(agreement.getOwnerUserId())
+                .ownerUserId(agreement.getOwner().userIdOrNull())
+                .ownerPartyId(agreement.getOwner().partyIdOrNull())
                 .basisLeadId(agreement.getBasisLeadId())
                 .status(agreement.getStatus())
                 .createdByUserId(agreement.getCreatedByUserId())
@@ -187,11 +189,25 @@ public class AgreementEntityMapper {
     public BrokerageAgreement toDomain(BrokerageAgreementEntity entity) {
         List<AgreementVersion> versions = entity.getVersions().stream().map(AgreementEntityMapper::toDomain).toList();
         return BrokerageAgreement.load(entity.getId(), entity.getUnitId(), entity.getUnitCode(),
-                entity.getPropertyId(), entity.getTransactionType(), entity.getOwnerUserId(), entity.getBasisLeadId(),
+                entity.getPropertyId(), entity.getTransactionType(), owner(entity), entity.getBasisLeadId(),
                 entity.getStatus(), entity.getCreatedByUserId(), entity.getCreatedAt(), entity.getUpdatedAt(),
                 entity.getVersion(), versions, entity.getEndedAt(), termination(entity),
                 new PhotoConsentWithdrawals(entity.getInteriorPhotosWithdrawnOn(),
                         entity.getExteriorPhotosWithdrawnOn()));
+    }
+
+    /**
+     * The one landlord of the stored row, an account or a landlord record (brokerage-agreement BR-4). A row with both or
+     * with neither, which a CHECK refuses, is a data fault, never a request error; the message names no stored value
+     * (brokerage-agreement BR-17).
+     */
+    private static OwnerRef owner(BrokerageAgreementEntity entity) {
+        String userIdOrNull = entity.getOwnerUserId();
+        String partyIdOrNull = entity.getOwnerPartyId();
+        if ((userIdOrNull == null) == (partyIdOrNull == null)) {
+            throw new IllegalStateException("A stored agreement does not name exactly one landlord.");
+        }
+        return userIdOrNull != null ? OwnerRef.user(userIdOrNull) : OwnerRef.party(partyIdOrNull);
     }
 
     /**

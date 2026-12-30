@@ -50,6 +50,7 @@ import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryPhotoIntakeHealthRepository;
 import vn.sunvibe.listing.core.testsupport.NoLockWaits;
+import vn.sunvibe.listing.core.testsupport.OneInstant;
 import vn.sunvibe.listing.core.testsupport.RecordingPhotographerDirectoryPort;
 import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
@@ -1171,6 +1172,27 @@ class ListingPhotoCommandServiceTest {
         assertNothingArranged();
     }
 
+    /**
+     * brokerage-agreement E05-S12 spec S12-D10: each photo command asks E05 at one instant, the start of the command; the
+     * three that need the photo permission ask three times.
+     */
+    @Test
+    void rightsPort_oneRequest_oneInstant() {
+        stored(received(4, now.minusSeconds(600)));
+        OneInstant.assertOwn("arrange", rights,
+                () -> service.arrange(arrangement(1, photoId(4), photoId(4)), SALE_VIEWER));
+        assertEquals(1, rights.calls().size());
+
+        photosOfEachCommand();
+        List<Executable> commands = eachCommand();
+        assertAll(
+                () -> OneInstant.assertOwn("create", rights, commands.get(0)),
+                () -> OneInstant.assertOwn("claimContent", rights, commands.get(1)),
+                () -> OneInstant.assertOwn("commitContent", rights, commands.get(2)),
+                () -> OneInstant.assertOwn("remove", rights, commands.get(3)));
+        assertEquals(1 + 3 + 3 + 3 + 1, rights.calls().size());
+    }
+
     /** E06-S13 spec 4.3: a photo that waits for its bytes may be the cover already, and every photo answer says so. */
     @Test
     void views_replayAndCommitOfTheCover_coverTrueNewPhotoFalse() {
@@ -1414,15 +1436,15 @@ class ListingPhotoCommandServiceTest {
     private final class OrderedRights extends StubAdvertisingRightPort {
 
         @Override
-        public Optional<AdvertisingAnswerFacts> answerUnderShareLock(String unitId, String agreementId) {
+        public Optional<AdvertisingAnswerFacts> answerUnderShareLock(String unitId, String agreementId, Instant now) {
             order.add("answerUnderShareLock");
-            return super.answerUnderShareLock(unitId, agreementId);
+            return super.answerUnderShareLock(unitId, agreementId, now);
         }
 
         @Override
-        public Optional<AdvertisingReviewFacts> review(String unitId, String agreementId) {
+        public Optional<AdvertisingReviewFacts> review(String unitId, String agreementId, Instant now) {
             order.add("review");
-            return super.review(unitId, agreementId);
+            return super.review(unitId, agreementId, now);
         }
     }
 }

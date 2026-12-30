@@ -17,7 +17,8 @@ class EntityBuilderTextTest {
     @Test
     void builders_toString_withoutTheirValues() {
         assertEquals("BrokerageAgreementEntityBuilder[hidden]",
-                BrokerageAgreementEntity.builder().ownerUserId("01JOWNER").terminationNote("Secret note").toString());
+                BrokerageAgreementEntity.builder().ownerUserId("01JOWNER").ownerPartyId("01JRECORD")
+                        .terminationNote("Secret note").toString());
         assertEquals("AgreementVersionEntityBuilder[hidden]", AgreementVersionEntity.builder().toString());
         assertEquals("AgreementSuspensionEntityBuilder[hidden]",
                 AgreementSuspensionEntity.builder().note("Secret note").releaseReason("Secret reason").toString());

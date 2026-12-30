@@ -166,7 +166,8 @@ class ListingPutLiveConcurrencyPostgresTest extends ListingPublicationApiTestBas
 			assertAll(
 					() -> assertEquals("LOCK", jdbc.queryForObject("select user_status from users where id = ?",
 							String.class, chain.owner().userId())),
-					() -> assertTrue(seen.reasonGroups().contains("OWNER"), seen.reasonGroups().toString()),
+					() -> assertTrue(seen.reasonGroups().contains("PROPERTY"), seen.reasonGroups().toString()),
+					() -> assertFalse(seen.reasonGroups().contains("OWNER"), seen.reasonGroups().toString()),
 					() -> assertEquals("UNPUBLISHED", state(listingId)),
 					() -> assertEquals("APPROVED", revisionStatus(listingId, 1)));
 		}
@@ -174,6 +175,44 @@ class ListingPutLiveConcurrencyPostgresTest extends ListingPublicationApiTestBas
 		assertAll(
 				() -> assertEquals("LIVE", revisionStatus(listingId, 1)),
 				() -> assertEquals("PUBLISHED", state(listingId)));
+	}
+
+	/**
+	 * E05-S12 spec AN-2, D12-13: the landlord, who is a landlord record, stops everything while the put live, its reads and
+	 * its write made, is held: the stop commits without waiting and E05's answer names the stop of the asset and not the
+	 * owner; released, the put live commits, and the next public read answers 404. That it commits pins a permission, as in
+	 * the case above.
+	 */
+	@Test
+	void putLive_landlordRecordStoppedMeanwhile_commits() throws Exception {
+		RecordHome home = recordHomeActivated();
+		Chain chain = home.chain();
+		String listingId = waitingApproval(chain).listingId();
+		String code = jdbc.queryForObject("select code from listings where id = ?", String.class, listingId);
+		long version = dataVersion(listingId);
+		AdvertisingRightView seen;
+		try (HeldCommand hold = new HeldCommand(
+				() -> publications.putLive(putLiveCommand(listingId, 1, version), saleViewer()))) {
+			executor.submit(() -> paperOwners().stopAll(home.partyId())).get(30, TimeUnit.SECONDS);
+
+			TransactionTemplate readOnly = new TransactionTemplate(transactionManager);
+			readOnly.setReadOnly(true);
+			seen = readOnly.execute(status -> answer(chain));
+			assertAll(
+					() -> assertEquals("STOPPED", jdbc.queryForObject("select state from landlord_parties where id = ?",
+							String.class, home.partyId())),
+					() -> assertEquals("UNPUBLISHED", state(listingId)),
+					() -> assertEquals("APPROVED", revisionStatus(listingId, 1)));
+		}
+
+		Result next = api.get(null, ListingPublicReadApiTestBase.PUBLIC + code);
+
+		assertAll(
+				() -> assertTrue(seen.reasonGroups().contains("PROPERTY"), "held: " + seen.reasonGroups()),
+				() -> assertFalse(seen.reasonGroups().contains("OWNER"), "held: " + seen.reasonGroups()),
+				() -> assertEquals("LIVE", revisionStatus(listingId, 1)),
+				() -> assertEquals("PUBLISHED", state(listingId)),
+				() -> assertEquals("404 NOT_FOUND", codeOf(next)));
 	}
 
 	/** PL-10, E06S6-D8: a held invalid record; the put live waits at its row lock, then 409; nothing live. */

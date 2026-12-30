@@ -1,6 +1,7 @@
 package vn.sunvibe.brokerage.core.domain.model.agreement;
 
 import org.junit.jupiter.api.Test;
+import vn.sunvibe.brokerage.core.domain.model.owner.OwnerRef;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -59,7 +60,7 @@ class BrokerageAgreementSendTest {
                 VersionStatus.DRAFT, PERIOD, "L1", "I1", "S1", CREATED, UPDATED, CONSENT, TERMS, BrokerageFee.NONE,
                 null)));
         BrokerageAgreement created = BrokerageAgreement.create("A1", "U1", "P101", "P1", TransactionType.LONG_TERM_RENT,
-                "O1", "L1", "I1", "V1", PERIOD, "S1", CREATED);
+                OwnerRef.user("O1"), "L1", "I1", "V1", PERIOD, "S1", CREATED);
 
         assertThrows(IllegalStateException.class, () -> awaiting.sendDraft(NOW));
         assertThrows(IllegalStateException.class, () -> incomplete.sendDraft(NOW));
@@ -80,7 +81,7 @@ class BrokerageAgreementSendTest {
         assertEquals("P101", sent.getUnitCodeOrNull());
         assertEquals("P1", sent.getPropertyId());
         assertEquals(TransactionType.LONG_TERM_RENT, sent.getTransactionType());
-        assertEquals("O1", sent.getOwnerUserId());
+        assertEquals("O1", sent.getOwnerUserIdOrNull());
         assertEquals("L1", sent.getBasisLeadId());
         assertEquals("S1", sent.getCreatedByUserId());
         assertEquals(CREATED, sent.getCreatedAt());

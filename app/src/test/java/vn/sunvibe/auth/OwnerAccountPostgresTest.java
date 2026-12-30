@@ -92,7 +92,7 @@ class OwnerAccountPostgresTest {
 		jdbc.update("UPDATE users SET user_status = 'LOCK' WHERE id = ?", user);
 		jdbc.update("UPDATE users SET user_status = 'ACTIVE' WHERE id = ?", user);
 
-		assertEquals(new OwnerStanding(true, 1), owners.ownerStanding(user));
+		assertEquals(new OwnerStanding(true, true, 1), owners.ownerStanding(user));
 	}
 
 	/** spec 5.1: a password check can leave a stale entity in the context; the standing never reads it. */
@@ -106,7 +106,7 @@ class OwnerAccountPostgresTest {
 			return owners.ownerStanding(user);
 		});
 
-		assertEquals(new OwnerStanding(false, 1), standing);
+		assertEquals(new OwnerStanding(false, true, 1), standing);
 	}
 
 	@Test
@@ -115,7 +115,7 @@ class OwnerAccountPostgresTest {
 
 		jdbc.update("UPDATE users SET deleted_at = ? WHERE id = ?", NOW, user);
 
-		assertEquals(new OwnerStanding(false, 1), owners.ownerStanding(user));
+		assertEquals(new OwnerStanding(false, true, 1), owners.ownerStanding(user));
 	}
 
 	@Test
@@ -129,9 +129,41 @@ class OwnerAccountPostgresTest {
 	/** Pin (E05-S6b): auth-roles BR-8, a status that blocks sign-in is not eligible; PENDING may still sign in. */
 	@Test
 	void standing_signInBlockedStatus_notEligible() {
-		assertEquals(new OwnerStanding(false, 0), owners.ownerStanding(account("LOCK", "standing.lock", true)));
-		assertEquals(new OwnerStanding(false, 0), owners.ownerStanding(account("TERMINATED", "standing.terminated", true)));
-		assertEquals(new OwnerStanding(true, 0), owners.ownerStanding(account("PENDING", "standing.pending", true)));
+		assertEquals(new OwnerStanding(false, true, 0), owners.ownerStanding(account("LOCK", "standing.lock", true)));
+		assertEquals(new OwnerStanding(false, true, 0),
+				owners.ownerStanding(account("TERMINATED", "standing.terminated", true)));
+		assertEquals(new OwnerStanding(true, true, 0), owners.ownerStanding(account("PENDING", "standing.pending", true)));
+	}
+
+	/** Brokerage-agreement BR-4 (AU-1): no staff account whatever the status; an id with no row is not one. */
+	@Test
+	void ownerStanding_nonStaffAccount_everyStatus() {
+		String deleted = account("ACTIVE", "nonstaff.deleted", true);
+		jdbc.update("UPDATE users SET deleted_at = ? WHERE id = ?", NOW, deleted);
+
+		assertTrue(owners.ownerStanding(account("ACTIVE", "nonstaff.active", true)).nonStaffAccount(), "active");
+		assertTrue(owners.ownerStanding(account("LOCK", "nonstaff.lock", true)).nonStaffAccount(), "locked");
+		assertTrue(owners.ownerStanding(account("TERMINATED", "nonstaff.terminated", true)).nonStaffAccount(), "terminated");
+		assertTrue(owners.ownerStanding(deleted).nonStaffAccount(), "deleted");
+		assertFalse(owners.ownerStanding("01UNKNOWN00000000000000000").nonStaffAccount(), "no row");
+	}
+
+	/** Brokerage-agreement BR-3(d) (AU-2): a closed account does not hide its staff role. */
+	@Test
+	void ownerStanding_staffRoleOnClosedAccount_notNonStaff() {
+		for (String role : List.of("SALE", "ADMIN")) {
+			String locked = account("LOCK", "closed.lock", true);
+			String terminated = account("TERMINATED", "closed.terminated", true);
+			String deleted = account("ACTIVE", "closed.deleted", true);
+			jdbc.update("UPDATE users SET deleted_at = ? WHERE id = ?", NOW, deleted);
+			for (String user : List.of(locked, terminated, deleted)) {
+				grant(user, role);
+			}
+
+			assertFalse(owners.ownerStanding(locked).nonStaffAccount(), role + ", locked");
+			assertFalse(owners.ownerStanding(terminated).nonStaffAccount(), role + ", terminated");
+			assertFalse(owners.ownerStanding(deleted).nonStaffAccount(), role + ", deleted");
+		}
 	}
 
 	// ==================== read 4 of E05-S6b: parity with ownerStanding (SR-7) ====================
@@ -190,7 +222,7 @@ class OwnerAccountPostgresTest {
 		for (String user : users) {
 			assertEquals(owners.ownerStanding(user), answered.get(user), user);
 		}
-		assertEquals(new OwnerStanding(false, -1), answered.get(unknown));
+		assertEquals(new OwnerStanding(false, false, -1), answered.get(unknown));
 	}
 
 	private void assertOwnerStandingsMatch(String user) {

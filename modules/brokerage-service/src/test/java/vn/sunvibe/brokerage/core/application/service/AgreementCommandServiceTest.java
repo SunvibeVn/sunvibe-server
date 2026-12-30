@@ -26,6 +26,7 @@ import vn.sunvibe.brokerage.core.application.shared.external.account.PasswordChe
 import vn.sunvibe.brokerage.core.application.shared.external.property.IntakeBasisFacts;
 import vn.sunvibe.brokerage.core.application.shared.external.property.IntakeBasisFacts.Holding;
 import vn.sunvibe.brokerage.core.application.shared.external.property.IntakeBasisFacts.Unit;
+import vn.sunvibe.brokerage.core.application.shared.external.property.OwnerIdentityFacts;
 import vn.sunvibe.brokerage.core.application.usecase.AgreementCreateResult;
 import vn.sunvibe.brokerage.core.application.usecase.StaffViewer;
 import vn.sunvibe.brokerage.core.domain.exception.AgreementContentException;
@@ -54,6 +55,7 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.PaperDocument;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PaperDocumentType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PaperRecord;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsent;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsentWithdrawals;
 import vn.sunvibe.brokerage.core.domain.model.agreement.RecordingStatement;
 import vn.sunvibe.brokerage.core.domain.model.agreement.SignedDocument;
 import vn.sunvibe.brokerage.core.domain.model.agreement.TermsDeposit;
@@ -61,6 +63,7 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.TransactionType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionStatus;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionTerms;
 import vn.sunvibe.brokerage.core.domain.model.agreement.AgreementEventType;
+import vn.sunvibe.brokerage.core.domain.model.owner.OwnerRef;
 import vn.sunvibe.brokerage.core.testsupport.FixedAgreementSwitches;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryAgreementRepository;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryAgreementSuspensionRepository;
@@ -103,7 +106,8 @@ class AgreementCommandServiceTest {
     private static final StaffViewer VIEWER = new StaffViewer(SALE, Set.of("ROLE_SALE"));
     private static final LocalDate START = LocalDate.parse("2027-01-01");
     private static final LocalDate END = LocalDate.parse("2027-12-31");
-    private static final List<Holding> HOLDINGS = List.of(new Holding(OWNER, "OWNER", "UNVERIFIED"));
+    private static final OwnerIdentityFacts LANDLORD = new OwnerIdentityFacts("USER", OWNER);
+    private static final List<Holding> HOLDINGS = List.of(new Holding(LANDLORD, "OWNER", "UNVERIFIED"));
     private static final IntakeBasisFacts BASIS = basis("USABLE",
             new Unit("U1", "P101", List.of()), new Unit("U2", "P102", List.of("UNIT_STOP")));
     private static final String AGREEMENT = "01JAGRE0000000000000000001";
@@ -145,7 +149,7 @@ class AgreementCommandServiceTest {
         assertEquals("P101", stored.getUnitCodeOrNull());
         assertEquals("P1", stored.getPropertyId());
         assertEquals(TransactionType.LONG_TERM_RENT, stored.getTransactionType());
-        assertEquals(OWNER, stored.getOwnerUserId());
+        assertEquals(OWNER, stored.getOwnerUserIdOrNull());
         assertEquals(LEAD, stored.getBasisLeadId());
         assertEquals(SALE, stored.getCreatedByUserId());
         assertNull(stored.getRowVersionOrNull());
@@ -249,6 +253,7 @@ class AgreementCommandServiceTest {
     void create_policyGroups_notEligibleInOrder() {
         assertEquals(List.of("reasonGroups.UNIT"), refusedFields(service(), "U2"));
 
+        // brokerage-agreement BR-3(d): the landlord's account is a staff account
         accounts.answer(OWNER, false);
         assertEquals(List.of("reasonGroups.OWNER"), refusedFields(service(), "U1"));
 
@@ -263,6 +268,20 @@ class AgreementCommandServiceTest {
         assertEquals(List.of(), agreements.all());
         assertEquals(0, agreements.count("create"));
         assertEquals(List.of(), trail.events());
+    }
+
+    /**
+     * OW-1, US-1 AC-2: a landlord who cannot sign in and holds no staff role meets brokerage-agreement BR-4; what property
+     * says of a locked account arrives as its own reasons, never as OWNER.
+     */
+    @Test
+    void create_landlordCannotSignInNotStaff_created() {
+        accounts.cannotSignIn(OWNER);
+
+        assertEquals(new AgreementCreateResult("A1"), service().create(command("U1"), VIEWER));
+
+        assertEquals(1, agreements.all().size());
+        assertEquals(List.of("forUpdate " + LEAD + " " + SALE, "basis " + LEAD, "account " + OWNER), calls);
     }
 
     @Test
@@ -315,7 +334,7 @@ class AgreementCommandServiceTest {
         BrokerageAgreement stored = agreements.findById(AGREEMENT).orElseThrow();
         assertEquals(1L, stored.getRowVersionOrNull());
         assertEquals(before.getUnitId(), stored.getUnitId());
-        assertEquals(before.getOwnerUserId(), stored.getOwnerUserId());
+        assertEquals(before.getOwnerUserIdOrNull(), stored.getOwnerUserIdOrNull());
         assertEquals(before.getBasisLeadId(), stored.getBasisLeadId());
         assertEquals(before.getStatus(), stored.getStatus());
         assertEquals(before.getCreatedByUserId(), stored.getCreatedByUserId());
@@ -449,7 +468,7 @@ class AgreementCommandServiceTest {
                         NoLockWaits.transaction(), new NoLockWaits(), new InMemoryPhotoConsentWithdrawalRepository())));
 
         calls.clear();
-        bases.basis(LEAD, new IntakeBasisFacts("I2", "P1", "USABLE", BASIS.units(), OWNER, HOLDINGS));
+        bases.basis(LEAD, new IntakeBasisFacts("I2", "P1", "USABLE", BASIS.units(), LANDLORD, HOLDINGS));
         assertEquals(List.of("reasonGroups.BASIS"), refusedDraftFields(service()));
         assertEquals(0, calls.stream().filter(call -> call.startsWith("account")).count());
 
@@ -458,6 +477,7 @@ class AgreementCommandServiceTest {
         assertEquals(List.of("reasonGroups.UNIT"), refusedDraftFields(service()));
 
         bases.basis(LEAD, basis("SUSPENDED", BASIS.units().toArray(Unit[]::new)));
+        // brokerage-agreement BR-3(d): the landlord's account is a staff account
         accounts.answer(OWNER, false);
         assertEquals(List.of("reasonGroups.BASIS", "reasonGroups.UNIT", "reasonGroups.OWNER"),
                 refusedDraftFields(service()));
@@ -473,8 +493,9 @@ class AgreementCommandServiceTest {
     @Test
     void editDraft_ownerPartyNoLongerDeclared_owner() {
         storeDraft("U1", AgreementStatus.DRAFTING, VersionStatus.DRAFT);
-        IntakeBasisFacts declaredO2 = new IntakeBasisFacts("I1", "P1", "USABLE", BASIS.units(), "O2",
-                List.of(new Holding("O2", "OWNER", "UNVERIFIED")));
+        OwnerIdentityFacts o2 = new OwnerIdentityFacts("USER", "O2");
+        IntakeBasisFacts declaredO2 = new IntakeBasisFacts("I1", "P1", "USABLE", BASIS.units(), o2,
+                List.of(new Holding(o2, "OWNER", "UNVERIFIED")));
         bases.basis(LEAD, declaredO2);
         accounts.answer("O2", true);
 
@@ -546,7 +567,7 @@ class AgreementCommandServiceTest {
         assertEquals(AgreementStatus.AWAITING_CONFIRMATION, stored.getStatus());
         assertEquals(1L, stored.getRowVersionOrNull());
         assertEquals(before.getUnitId(), stored.getUnitId());
-        assertEquals(before.getOwnerUserId(), stored.getOwnerUserId());
+        assertEquals(before.getOwnerUserIdOrNull(), stored.getOwnerUserIdOrNull());
         assertEquals(before.getBasisLeadId(), stored.getBasisLeadId());
         assertEquals(before.getCreatedByUserId(), stored.getCreatedByUserId());
         assertEquals(before.getCreatedAt(), stored.getCreatedAt());
@@ -670,15 +691,17 @@ class AgreementCommandServiceTest {
         assertEquals(List.of("reasonGroups.UNIT"), sendRefusedFields());
 
         storeComplete("U1", BrokerageFeeOf.COMPLETE);
-        bases.basis(LEAD, new IntakeBasisFacts("I2", "P1", "USABLE", BASIS.units(), OWNER, HOLDINGS));
+        bases.basis(LEAD, new IntakeBasisFacts("I2", "P1", "USABLE", BASIS.units(), LANDLORD, HOLDINGS));
         assertEquals(List.of("reasonGroups.BASIS"), sendRefusedFields());
 
         bases.basis(LEAD, basis("SUSPENDED", BASIS.units().toArray(Unit[]::new)));
+        // brokerage-agreement BR-3(d): the landlord's account is a staff account
         accounts.answer(OWNER, false);
         assertEquals(List.of("reasonGroups.BASIS", "reasonGroups.OWNER"), sendRefusedFields());
 
-        bases.basis(LEAD, new IntakeBasisFacts("I1", "P1", "USABLE", BASIS.units(), "O2",
-                List.of(new Holding("O2", "OWNER", "UNVERIFIED"))));
+        OwnerIdentityFacts o2 = new OwnerIdentityFacts("USER", "O2");
+        bases.basis(LEAD, new IntakeBasisFacts("I1", "P1", "USABLE", BASIS.units(), o2,
+                List.of(new Holding(o2, "OWNER", "UNVERIFIED"))));
         accounts.answer("O2", true);
         assertEquals(List.of("reasonGroups.OWNER"), sendRefusedFields());
 
@@ -816,6 +839,38 @@ class AgreementCommandServiceTest {
             assertThrows(BrokerageNotFoundException.class, notFound.get(index), "case " + index);
         }
         accounts.answer(OWNER, false);
+        assertThrows(BrokerageNotFoundException.class, () -> service().confirmByOwner(confirm(AGREEMENT), OWNER));
+
+        assertEquals(List.of(), passwords.checks());
+        assertEquals(0, agreements.count("update"));
+        assertEquals(List.of(), trail.events());
+    }
+
+    /**
+     * OW-10, US-2 AC-1: a signed-in caller is asked whether they may sign in, not only whether they are staff: an owner who
+     * is locked and holds no staff role gets the one not-found, and nothing is read after that question.
+     */
+    @Test
+    void confirmByOwner_callerCannotSignInNotStaff_notFoundNothingRead() {
+        storeSent(AGREEMENT, "U1", clock().minus(1, ChronoUnit.HOURS));
+        accounts.cannotSignIn(OWNER);
+
+        assertThrows(BrokerageNotFoundException.class, () -> service().confirmByOwner(confirm(AGREEMENT), OWNER));
+
+        assertEquals(List.of("account " + OWNER), calls);
+        assertEquals(List.of(), agreements.calls());
+        assertEquals(List.of(), passwords.checks());
+        assertEquals(List.of(), trail.events());
+    }
+
+    /**
+     * RE-6 (brokerage-agreement US-2 AC-2, BR-17): the agreement of a landlord record is nobody's to confirm online, not
+     * even for a caller whose user id is the record's id: the one not-found, before the password.
+     */
+    @Test
+    void confirmByOwner_recordWithTheCallersId_notFound() {
+        storeSentOfRecord(AGREEMENT, "U1", OWNER, clock().minus(1, ChronoUnit.HOURS));
+
         assertThrows(BrokerageNotFoundException.class, () -> service().confirmByOwner(confirm(AGREEMENT), OWNER));
 
         assertEquals(List.of(), passwords.checks());
@@ -990,6 +1045,33 @@ class AgreementCommandServiceTest {
         assertEquals(List.of(), trail.events());
     }
 
+    /** OW-10, US-2 AC-1: as {@link #confirmByOwner_callerCannotSignInNotStaff_notFoundNothingRead()}, for the rejection. */
+    @Test
+    void rejectByOwner_callerCannotSignInNotStaff_notFoundNothingRead() {
+        storeSent(AGREEMENT, "U1", clock().minus(1, ChronoUnit.HOURS));
+        accounts.cannotSignIn(OWNER);
+
+        assertThrows(BrokerageNotFoundException.class,
+                () -> service().rejectByOwner(new AgreementRejectCommand(AGREEMENT, 1, null), OWNER));
+
+        assertEquals(List.of("account " + OWNER), calls);
+        assertEquals(List.of(), agreements.calls());
+        assertEquals(List.of(), trail.events());
+    }
+
+    /** RE-6: as {@link #confirmByOwner_recordWithTheCallersId_notFound()}, for the rejection. */
+    @Test
+    void rejectByOwner_recordWithTheCallersId_notFound() {
+        storeSentOfRecord(AGREEMENT, "U1", OWNER, clock().minus(1, ChronoUnit.HOURS));
+
+        assertThrows(BrokerageNotFoundException.class,
+                () -> service().rejectByOwner(new AgreementRejectCommand(AGREEMENT, 1, null), OWNER));
+
+        assertEquals(List.of(), passwords.checks());
+        assertEquals(0, agreements.count("update"));
+        assertEquals(List.of(), trail.events());
+    }
+
     @Test
     void rejectByOwner_lapsedOrAnswered_notAwaitingNoEntry() {
         storeSent(AGREEMENT, "U1", clock().minus(Duration.ofDays(7)).minusSeconds(1));
@@ -1159,7 +1241,7 @@ class AgreementCommandServiceTest {
     @Test
     void openDraft_stopped_notEligible() {
         storeAnswered(AGREEMENT, VersionStatus.OWNER_REJECTED, AgreementStatus.DRAFTING);
-        bases.basis(LEAD, new IntakeBasisFacts("I2", "P1", "USABLE", BASIS.units(), OWNER, HOLDINGS));
+        bases.basis(LEAD, new IntakeBasisFacts("I2", "P1", "USABLE", BASIS.units(), LANDLORD, HOLDINGS));
 
         AgreementRefusedException refused = assertThrows(AgreementRefusedException.class,
                 () -> service().openDraft(new AgreementOpenDraftCommand(AGREEMENT, 0L), VIEWER));
@@ -1701,19 +1783,21 @@ class AgreementCommandServiceTest {
         LocalDate today = AgreementVersion.todayInVietnam(clock());
         storeConfirmed(AGREEMENT, new AgreementPeriod(today, today.plusMonths(6)), clock().minus(1, ChronoUnit.HOURS));
 
-        bases.basis(LEAD, new IntakeBasisFacts("I2", "P1", "USABLE", List.of(new Unit(UNIT, "P101", List.of())), OWNER,
+        bases.basis(LEAD, new IntakeBasisFacts("I2", "P1", "USABLE", List.of(new Unit(UNIT, "P101", List.of())), LANDLORD,
                 HOLDINGS));
         assertEquals(List.of("reasonGroups.BASIS"), activationRefusedFields(today));
         bases.basis(LEAD, new IntakeBasisFacts("I1", "P1", "USABLE", List.of(new Unit(UNIT, "P101",
-                List.of("PROPERTY_STOP"))), OWNER, HOLDINGS));
+                List.of("PROPERTY_STOP"))), LANDLORD, HOLDINGS));
         assertEquals(List.of("reasonGroups.PROPERTY"), activationRefusedFields(today));
         bases.basis(LEAD, new IntakeBasisFacts("I1", "P1", "USABLE", List.of(new Unit(UNIT, "P101",
-                List.of("UNIT_STOP"))), OWNER, HOLDINGS));
+                List.of("UNIT_STOP"))), LANDLORD, HOLDINGS));
         assertEquals(List.of("reasonGroups.UNIT"), activationRefusedFields(today));
-        bases.basis(LEAD, new IntakeBasisFacts("I1", "P1", "USABLE", List.of(new Unit(UNIT, "P101", List.of())), OWNER,
-                List.of(new Holding(OWNER, "OWNER", "UNVERIFIED"), new Holding("C1", "CO_OWNER", "UNVERIFIED"))));
+        bases.basis(LEAD, new IntakeBasisFacts("I1", "P1", "USABLE", List.of(new Unit(UNIT, "P101", List.of())), LANDLORD,
+                List.of(new Holding(LANDLORD, "OWNER", "UNVERIFIED"),
+                        new Holding(new OwnerIdentityFacts("USER", "C1"), "CO_OWNER", "UNVERIFIED"))));
         assertEquals(List.of("reasonGroups.OWNER"), activationRefusedFields(today));
         basisOfUnit();
+        // brokerage-agreement BR-3(d): the landlord's account is a staff account
         accounts.answer(OWNER, false);
         assertEquals(List.of("reasonGroups.OWNER"), activationRefusedFields(today));
         assertNothingActivated();
@@ -1844,7 +1928,7 @@ class AgreementCommandServiceTest {
         LocalDate today = AgreementVersion.todayInVietnam(clock());
         LocalDate ended = today.minusDays(2);
         bases.basis(LEAD, new IntakeBasisFacts("I1", "P1", "USABLE", List.of(new Unit(UNIT, "P101",
-                List.of("UNIT_STOP"))), OWNER, HOLDINGS));
+                List.of("UNIT_STOP"))), LANDLORD, HOLDINGS));
         storeEnglishNameConfirmed(new AgreementPeriod(ended.minusMonths(6), ended));
         assertEquals(Reason.AGREEMENT_VERSION_PERIOD_ENDED, assertThrows(AgreementRefusedException.class,
                 () -> service().activate(activateCommand(0L, 1, ActivationStatement.VERSION, ended), MANAGER_VIEWER))
@@ -2024,7 +2108,7 @@ class AgreementCommandServiceTest {
 
     /** The basis of {@link #LEAD}: intake I1, usable, mapping {@link #UNIT} with no reason. */
     private void basisOfUnit() {
-        bases.basis(LEAD, new IntakeBasisFacts("I1", "P1", "USABLE", List.of(new Unit(UNIT, "P101", List.of())), OWNER,
+        bases.basis(LEAD, new IntakeBasisFacts("I1", "P1", "USABLE", List.of(new Unit(UNIT, "P101", List.of())), LANDLORD,
                 HOLDINGS));
     }
 
@@ -2101,6 +2185,16 @@ class AgreementCommandServiceTest {
         return agreement;
     }
 
+    /** As {@link #storeSent}, with a landlord record of that id as the landlord. */
+    private void storeSentOfRecord(String agreementId, String unitId, String partyId, Instant sentAt) {
+        Instant at = sentAt.minus(1, ChronoUnit.HOURS);
+        agreements.store(BrokerageAgreement.load(agreementId, unitId, "P101", "P1", TransactionType.LONG_TERM_RENT,
+                OwnerRef.party(partyId), LEAD, AgreementStatus.AWAITING_CONFIRMATION, "S9", at, sentAt, 0L,
+                List.of(AgreementVersion.load("V" + agreementId, 1, VersionStatus.AWAITING_OWNER,
+                        new AgreementPeriod(START, START.plusMonths(6)), LEAD, "I1", "S9", at, sentAt, CONSENT, TERMS,
+                        FEE, sentAt)), null, null, PhotoConsentWithdrawals.NONE));
+    }
+
     /** The service's clock, as it reads it (E05-S5 spec S5-D19). */
     private static Instant clock() {
         return AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
@@ -2175,7 +2269,7 @@ class AgreementCommandServiceTest {
     }
 
     private static IntakeBasisFacts basis(String state, Unit... units) {
-        return new IntakeBasisFacts("I1", "P1", state, List.of(units), OWNER, HOLDINGS);
+        return new IntakeBasisFacts("I1", "P1", state, List.of(units), LANDLORD, HOLDINGS);
     }
 
     private static BrokerageAgreement stored(String id, String basisLeadId, AgreementStatus status,

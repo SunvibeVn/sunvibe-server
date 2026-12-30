@@ -18,6 +18,7 @@ import java.util.Set;
 public class RecordingAgreementEndUseCase implements ListingAgreementEndUseCase {
 
     private final List<String> calls = new ArrayList<>();
+    private final List<Instant> instants = new ArrayList<>();
     private final List<EndedListingsPage> pages = new ArrayList<>();
     private final Set<Integer> failingPages = new HashSet<>();
     private final Set<String> failingArchives = new HashSet<>();
@@ -46,15 +47,22 @@ public class RecordingAgreementEndUseCase implements ListingAgreementEndUseCase 
         return List.copyOf(calls);
     }
 
+    /** The instant of each call of {@link #calls()}, in the same order. */
+    public List<Instant> instants() {
+        return List.copyOf(instants);
+    }
+
     @Override
     public int archiveEndedOfUnit(String unitId, Instant now) {
         calls.add("archiveEndedOfUnit " + unitId);
+        instants.add(now);
         return 0;
     }
 
     @Override
-    public EndedListingsPage endedAfter(String afterIdOrNull, int limit) {
+    public EndedListingsPage endedAfter(String afterIdOrNull, int limit, Instant now) {
         calls.add("endedAfter " + afterIdOrNull + " " + limit);
+        instants.add(now);
         int index = pageReads++;
         if (failingPages.contains(index)) {
             throw new IllegalStateException("a page read failed");
@@ -65,6 +73,7 @@ public class RecordingAgreementEndUseCase implements ListingAgreementEndUseCase 
     @Override
     public boolean archiveIfEnded(String listingId, Instant now) {
         calls.add("archiveIfEnded " + listingId);
+        instants.add(now);
         if (failingArchives.contains(listingId)) {
             throw new IllegalStateException("an archive failed");
         }

@@ -5,6 +5,7 @@ import vn.sunvibe.brokerage.core.application.query.AgreementListItemView;
 import vn.sunvibe.brokerage.core.application.query.AgreementPageView;
 import vn.sunvibe.brokerage.core.application.shared.external.lead.LeadScopeFacts;
 import vn.sunvibe.brokerage.core.application.shared.external.property.IntakeBasisFacts;
+import vn.sunvibe.brokerage.core.application.shared.external.property.OwnerIdentityFacts;
 import vn.sunvibe.brokerage.core.application.shared.external.property.PropertyOwnerFacts;
 import vn.sunvibe.brokerage.core.application.shared.external.property.UnitBasisFacts;
 import vn.sunvibe.brokerage.core.application.usecase.AdvertisingRightView;
@@ -223,7 +224,8 @@ class AgreementListServiceTest {
         for (String unit : List.of("U-E", "U-F", "U-G")) {
             unitBases.unit(new UnitBasisFacts(unit, "P1", List.of(new UnitBasisFacts.Entry("I1", "USABLE", List.of()))));
         }
-        unitBases.owner(new PropertyOwnerFacts("P1", OWNER, List.of(new IntakeBasisFacts.Holding(OWNER, "OWNER",
+        OwnerIdentityFacts landlord = new OwnerIdentityFacts("USER", OWNER);
+        unitBases.owner(new PropertyOwnerFacts("P1", landlord, List.of(new IntakeBasisFacts.Holding(landlord, "OWNER",
                 "UNVERIFIED"))));
         lists.answer(new AgreementIdPage(List.of(drafting, notStarted, allowed, ended), 4));
 
