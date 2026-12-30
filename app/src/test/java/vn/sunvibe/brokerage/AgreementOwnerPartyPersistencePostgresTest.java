@@ -4,6 +4,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -12,6 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -49,9 +54,9 @@ import vn.sunvibe.shared.generator.id.IdGenerator;
 
 /**
  * The landlord of a stored agreement on a real PostgreSQL (brokerage-agreement BR-4: one landlord, an account or a
- * landlord record; E05-S12 spec S12-D7; MG-1 to MG-3, RE-2): the CHECK, the row as the older server writes it, and an
- * agreement of each kind through the store. The annotations are those of {@link AgreementEndPersistencePostgresTest},
- * so both share one context. Needs Docker.
+ * landlord record; E05-S12 spec S12-D7, S12-D14; MG-1 to MG-4, RE-2): the CHECK, the row as the older server writes it,
+ * an agreement of each kind through the store, and the check before a rollback. The annotations are those of
+ * {@link AgreementEndPersistencePostgresTest}, so both share one context. Needs Docker.
  */
 @SpringBootTest(properties = {
 		"spring.flyway.enabled=true",
@@ -154,6 +159,40 @@ class AgreementOwnerPartyPersistencePostgresTest {
 
 		assertStoredAndLoaded(OwnerRef.user(account), account, null);
 		assertStoredAndLoaded(OwnerRef.party(record), null, record);
+	}
+
+	/**
+	 * MG-4, S12-D14: the statement of the entry in scripts/ops/README.md, run as written: it counts the agreements of a
+	 * landlord record, which code older than E05-S12 cannot load, and none of an account.
+	 */
+	@Test
+	void readme_recordStatement_countsAgreementsOfRecords() throws IOException {
+		String statement = onlyStatement(
+				readmeEntry("- **Agreements of a landlord record before a rollback below E05-S12**"));
+
+		insert(ids.generateId(), null);
+		assertEquals(0L, jdbc.queryForObject(statement, Long.class), "agreements of accounts alone");
+
+		insert(null, ids.generateId());
+		assertEquals(1L, jdbc.queryForObject(statement, Long.class), "one agreement of a record beside them");
+	}
+
+	private static String onlyStatement(String entry) {
+		List<String> statements = Pattern.compile("psql \"\\$DATABASE_URL\" -v ON_ERROR_STOP=1 -c \"([^\"]+)\"")
+				.matcher(entry).results().map(match -> match.group(1)).toList();
+		assertEquals(1, statements.size(), entry);
+		return statements.getFirst();
+	}
+
+	/** The README's entry under its heading, up to the next entry (whitespace as one space). */
+	private static String readmeEntry(String heading) throws IOException {
+		Path fromModule = Path.of("..", "scripts", "ops", "README.md");
+		Path path = Files.exists(fromModule) ? fromModule : Path.of("scripts", "ops", "README.md");
+		String readme = Files.readString(path, StandardCharsets.UTF_8).replaceAll("\\s+", " ");
+		int start = readme.indexOf(heading);
+		assertTrue(start >= 0, "scripts/ops/README.md lacks the entry " + heading);
+		int next = readme.indexOf(" - **", start);
+		return readme.substring(start, next < 0 ? readme.length() : next);
 	}
 
 	private void assertStoredAndLoaded(OwnerRef owner, String accountOrNull, String recordOrNull) {
