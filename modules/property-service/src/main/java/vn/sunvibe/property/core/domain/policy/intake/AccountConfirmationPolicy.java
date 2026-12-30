@@ -53,6 +53,11 @@ public final class AccountConfirmationPolicy {
         return stands && !undone && (doubtedAt == null || !doubtedAt.isAfter(answer.contactedAtOrNull()));
     }
 
+    /** The yes that ends what those accounts can do now, the one stored last if there are several. */
+    public static Optional<OldConfirmationAnswer> latestYes(List<OwnerProof> proofs, List<OldConfirmationAnswer> answers) {
+        return answers.stream().filter(answer -> holds(answer, proofs, answers)).max(STORED);
+    }
+
     /** The evidence on paper that was recorded last, whatever became of it. */
     public static Optional<OwnerProof> latestOnPaper(List<OwnerProof> proofs) {
         return onPaper(proofs).max(Comparator.comparing((OwnerProof proof) -> proof.evidenceOrNull().recordedAt())

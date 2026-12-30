@@ -403,6 +403,7 @@ class SurveyOpenApiTest {
 				"post owner-leads/{leadId}/inventory-intake/paper-check",
 				"post owner-leads/{leadId}/inventory-intake/paper-check/refusal",
 				"post owner-leads/{leadId}/inventory-intake/paper-check/cancellation",
+				"post owner-leads/{leadId}/inventory-intake/paper-check/old-confirmations",
 				"post inventory-cases/{caseId}/decision",
 				"post inventory-cases/{caseId}/owner-answers",
 				"post me/property-confirmations/{id}/details",

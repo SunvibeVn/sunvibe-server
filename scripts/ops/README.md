@@ -1683,7 +1683,9 @@ dumps. `$F` and `$T` are those of the comparison above.
    changed it because it was stolen needs a reset. An account locked, a role revoked or data deleted since then: repeat
    those acts from what people and the logs still know. A confirmation request to an owner that was used, declined or
    voided since then is open again until its 7 days end: whoever sent it checks it. An outbox row may be delivered a second
-   time (its consumers allow that, section 11).
+   time (its consumers allow that, section 11). What a landlord on paper said about old confirmations since then is gone too,
+   so an earlier yes may hold again, and an account that could stop its home cannot: whoever checks the leads of that time
+   stores the no or the doubt once more.
 
 **The first staff account (owner decision OD-3; test environment only).** After the owner signs up on
 `https://test.sunvibe.vn`:

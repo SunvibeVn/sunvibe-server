@@ -82,7 +82,8 @@ class PaperCheckApiPostgresTest extends LandlordApiTestBase {
 				"pendingName", "pendingPhone", "nameAfterCheck", "sameAsLeadPhone", "leadPhoneUsable", "leadPhoneReason", "signals",
 				"refusals", "returnAfterWithdrawal", "earliestContactAfter", "latestStopOnAnyHome", "accountWithdrawnAt",
 				"withdrawals", "landlordStoppedBefore", "recordInUse", "otherEvidence", "recheckOnly", "recheck", "phoneReleases",
-				"phoneRestorations", "correction", "pendingPhoneNotAccepted"), new TreeSet<>(AcquisitionApiTestSupport.fieldNames(context)));
+				"phoneRestorations", "correction", "pendingPhoneNotAccepted", "accountConfirmations"),
+				new TreeSet<>(AcquisitionApiTestSupport.fieldNames(context)));
 		assertEquals(proofInForce(lead), context.path("proofId").asString());
 		assertEquals(versionOf(sale, lead), context.path("version").asLong());
 		assertEquals(((Number) party(record).get("version")).longValue(), context.path("landlordVersion").asLong());

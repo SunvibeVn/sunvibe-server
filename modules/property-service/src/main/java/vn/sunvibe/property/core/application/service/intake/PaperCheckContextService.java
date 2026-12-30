@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import vn.sunvibe.property.core.application.exception.IntakeError;
 import vn.sunvibe.property.core.application.exception.IntakeRefusedException;
+import vn.sunvibe.property.core.application.service.intake.AccountConfirmationChecks.OfLead;
 import vn.sunvibe.property.core.application.service.intake.LandlordReturnChecks.StoppedHomes;
 import vn.sunvibe.property.core.application.shared.external.lead.IntakeLead;
 import vn.sunvibe.property.core.application.shared.external.lead.IntakeLeadPort;
@@ -20,6 +21,7 @@ import vn.sunvibe.property.core.domain.model.intake.PaperEvidence;
 import vn.sunvibe.property.core.domain.model.party.LandlordParty;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
 import vn.sunvibe.property.core.domain.model.party.LeadPhoneReason;
+import vn.sunvibe.property.core.domain.policy.intake.OldConfirmationPolicy;
 import vn.sunvibe.property.core.domain.policy.party.PaperCheckPolicy;
 import vn.sunvibe.property.core.domain.policy.party.PaperCheckPolicy.LeadPhone;
 import vn.sunvibe.property.core.domain.repository.IntakeTrailDomainRepository;
@@ -57,6 +59,7 @@ public class PaperCheckContextService implements PaperCheckContextUseCase {
     private final LandlordRecheckAssembler rechecks;
     private final InventoryReadRepository inventory;
     private final CaseAnswerSteps caseAnswers;
+    private final AccountConfirmationChecks confirmations;
     private final LandlordAttemptChecks attempts;
     private final CheckSignalAssembler signals;
     private final OwnerProofDomainRepository proofs;
@@ -214,7 +217,21 @@ public class PaperCheckContextService implements PaperCheckContextUseCase {
                 .leadPhoneUsable(unusable.isEmpty()).leadPhoneReason(unusable.map(LeadPhoneReason::name).orElse(null))
                 .returnAfterWithdrawal(new PaperCheckContext.Return(stoppedHomes.ownHome(), stoppedHomes.codes()))
                 .signals(signals.ofPaper(state.lead(), proof, party, shown.ofLead(), actor)).refusals(refusals(shown.ofLead()))
+                .accountConfirmations(accountConfirmationsOrNull(shown, actor))
                 .build();
+    }
+
+    /** Whoever may not answer does not read the answers either, by the same question (spec 4.7, PL-49); the rest stays for them. */
+    private PaperCheckContext.AccountConfirmations accountConfirmationsOrNull(Shown shown, IntakeActor actor) {
+        IntakeLead lead = shown.state().lead();
+        if (!confirmations.mayAnswer(actor, lead, shown.proof())) {
+            return null;
+        }
+        OfLead ofLead = confirmations.read(lead.leadId(), shown.ofLead());
+        return new PaperCheckContext.AccountConfirmations(OldConfirmationPolicy.QUESTION_VERSION, ofLead.anyHasSay(),
+                confirmations.whyNoYes(shown.state(), shown.proof(), shown.party(), ofLead) == null, ofLead.managerChecked(),
+                confirmations.callAfterOrNull(ofLead, shown.party()), confirmations.lastTriedInVain(lead.leadId()).orElse(null),
+                ofLead.answers().size(), stopEntries.answers(ofLead));
     }
 
     private static boolean onCurrentRow(IntakeState state, OwnerProof proof) {

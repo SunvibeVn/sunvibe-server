@@ -19,10 +19,12 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import vn.sunvibe.property.core.application.usecase.intake.IntakeBlockView;
+import vn.sunvibe.property.core.application.usecase.intake.OldConfirmationAnswerUseCase;
 import vn.sunvibe.property.core.application.usecase.intake.PaperCheckContext;
 import vn.sunvibe.property.core.application.usecase.intake.PaperCheckContextUseCase;
 import vn.sunvibe.property.core.application.usecase.intake.PaperCheckUseCase;
 import vn.sunvibe.property.core.presentation.converter.LandlordRequestConverter;
+import vn.sunvibe.property.core.presentation.dto.request.landlord.OldConfirmationAnswerRequest;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.PaperCheckCancellationRequest;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.PaperCheckRefusalRequest;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.PaperCheckRequest;
@@ -42,6 +44,7 @@ public class StaffPaperCheckController {
 
     private final PaperCheckContextUseCase contexts;
     private final PaperCheckUseCase checks;
+    private final OldConfirmationAnswerUseCase oldConfirmations;
     private final LandlordRequestConverter converter;
     private final IntakeActorResolver actors;
 
@@ -157,5 +160,37 @@ public class StaffPaperCheckController {
     public IntakeBlockView cancelPaperCheck(@PathVariable("leadId") String leadId,
                                             @Valid @RequestBody PaperCheckCancellationRequest request) {
         return checks.cancel(leadId, actors.current(), converter.toCommand(request));
+    }
+
+    @PostMapping("/paper-check/old-confirmations")
+    @Operation(summary = "Store what the landlord on paper says about the accounts that once confirmed this lead: one answer for all"
+            + " of them. The block stays as it is; the check context shows the answer")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "The block"),
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED, also for a field that does not belong to the answer,"
+                    + " MALFORMED_REQUEST, or PAPER_CHECK_INCOMPLETE with the fields that keep the call or the meeting from being"
+                    + " enough",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "401", description = "Authentication required",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "403", description = "OWNER_CHECK_NOT_ALLOWED: the caller worked on this lead, its evidence or"
+                    + " its latest evidence on paper; CASE_NOT_ALLOWED: the lead waits behind another one in a decided"
+                    + " case, and the caller worked on that one or its evidence; or the caller is no SALES_MANAGER or ADMIN",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "404", description = "The lead or its evidence does not exist or is not visible, or the"
+                    + " intake is off",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "409", description = "OWNER_PATH_CLOSED; INTAKE_STATE: there is nothing to answer about, or"
+                    + " AGREED with evidence that can neither be accepted nor was; or CONCURRENT_MODIFICATION: AGREED while the lead's"
+                    + " latest evidence names another landlord",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    public IntakeBlockView answerOldConfirmations(@PathVariable("leadId") String leadId,
+                                                  @Valid @RequestBody OldConfirmationAnswerRequest request) {
+        return oldConfirmations.answer(leadId, actors.current(), converter.toCommand(request));
     }
 }

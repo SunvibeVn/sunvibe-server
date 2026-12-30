@@ -59,8 +59,6 @@ public class OwnerConfirmationService implements OwnerConfirmationUseCase {
     private static final String OWNER_CONFIRMED_EVENT = "OWNER_CONFIRMED";
     /** The event of an account that withdrew its own confirmation. */
     static final String OWNER_WITHDRAWN_EVENT = "OWNER_WITHDRAWN";
-    /** The event of an account that tried to, after the landlord on paper had agreed that it has no say any more. */
-    private static final String NOT_COUNTED_EVENT = "OWNER_WITHDRAWAL_NOT_COUNTED";
 
     private final OwnerRequestDomainRepository requests;
     private final OwnerProofDomainRepository proofs;
@@ -236,7 +234,7 @@ public class OwnerConfirmationService implements OwnerConfirmationUseCase {
             if (say == Say.NONE) {
                 throw notFound();
             }
-            trail.recordEvent(locked.row().getId(), null, NOT_COUNTED_EVENT, now);
+            trail.recordEvent(locked.row().getId(), null, AccountConfirmationChecks.NOT_COUNTED_EVENT, now);
             return false;
         }
         if (proof.inForce()) {
