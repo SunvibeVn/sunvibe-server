@@ -24,6 +24,7 @@ import vn.sunvibe.listing.core.domain.model.photo.PhotoDifference;
 import vn.sunvibe.listing.core.domain.policy.listing.FreshnessPolicy;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
+import vn.sunvibe.listing.core.testsupport.OneInstant;
 import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
 import vn.sunvibe.listing.core.testsupport.StubUnitInventoryPort;
@@ -273,6 +274,19 @@ class ListingPublicationQueryServiceTest {
                 null), RevisionFixtures.pending(2));
 
         assertThrows(IllegalStateException.class, () -> service().liveDifference(LISTING, 2, REVIEWER));
+    }
+
+    /** brokerage-agreement E05-S12 spec S12-D10: each read asks E05 at one instant, the start of the read. */
+    @Test
+    void rightsPort_oneRequest_oneInstant() {
+        world(ListingState.PUBLISHED, false, live(1), approved(2, RevisionFixtures.inEffectTerms()));
+
+        assertAll(
+                () -> OneInstant.assertOwn("publication", rights, () -> service().publication(LISTING, SALE_VIEWER)),
+                () -> OneInstant.assertOwn("publicPreview", rights,
+                        () -> service().publicPreview(LISTING, 2, SALE_VIEWER)));
+        assertEquals(List.of("standings [" + AGREEMENT + "]", "displayFacts [" + UNIT + " " + AGREEMENT + "]",
+                "standings [" + AGREEMENT + "]"), rights.calls());
     }
 
     /**

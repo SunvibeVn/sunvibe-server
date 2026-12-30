@@ -24,6 +24,7 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.TransactionType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionStatus;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionTerms;
 import vn.sunvibe.brokerage.core.domain.model.agreement.WithdrawalChannel;
+import vn.sunvibe.brokerage.core.domain.model.owner.OwnerRef;
 import vn.sunvibe.brokerage.core.domain.policy.advertising.AdvertisingRightPolicy.ConditionFacts;
 import vn.sunvibe.brokerage.core.domain.policy.eligibility.EligibilityPolicy;
 
@@ -180,8 +181,9 @@ class AdvertisingRightPolicyPhotoTest {
 
     private static ConditionFacts facts(List<String> unitReasons) {
         return new ConditionFacts(new EligibilityPolicy.Basis("USABLE",
-                List.of(new EligibilityPolicy.BasisUnit("U1", unitReasons))), new EligibilityPolicy.Owner("O1",
-                List.of(new EligibilityPolicy.Holding("O1", "OWNER", "UNVERIFIED")), true), "O1");
+                List.of(new EligibilityPolicy.BasisUnit("U1", unitReasons))), new EligibilityPolicy.Owner(
+                OwnerRef.user("O1"), List.of(new EligibilityPolicy.Holding(OwnerRef.user("O1"), "OWNER", "UNVERIFIED")),
+                true), OwnerRef.user("O1"));
     }
 
     private static BrokerageAgreement inEffect(PhotoConsent consent) {

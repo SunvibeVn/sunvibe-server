@@ -15,7 +15,10 @@ import vn.sunvibe.listing.core.domain.model.listing.ListingHistoryEntry;
 import vn.sunvibe.listing.core.domain.policy.listing.ListingAccessPolicy;
 import vn.sunvibe.listing.core.domain.repository.ListingDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.ListingRow;
+import vn.sunvibe.shared.time.AppClock;
 
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -51,11 +54,12 @@ public class ListingHistoryQueryService implements ListingHistoryQueryUseCase {
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ListingHistoryView history(String listingId, String cursorOrNull, ListingViewer viewer) {
+        Instant now = AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
         if (listingId == null || !ID.matcher(listingId).matches()) {
             throw new ListingNotFoundException();
         }
         ListingRow row = listings.findRow(listingId).orElseThrow(ListingNotFoundException::new);
-        String assignee = rights.standings(List.of(row.agreementId())).stream()
+        String assignee = rights.standings(List.of(row.agreementId()), now).stream()
                 .filter(found -> row.agreementId().equals(found.agreementId()))
                 .findFirst()
                 .map(AgreementStandingFacts::basisLeadAssigneeIdOrNull)

@@ -32,6 +32,7 @@ import vn.sunvibe.listing.core.domain.policy.listing.FreshnessPolicy;
 import vn.sunvibe.listing.core.domain.repository.ReviewCandidate;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
+import vn.sunvibe.listing.core.testsupport.OneInstant;
 import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
 import vn.sunvibe.listing.core.testsupport.StubUnitInventoryPort;
@@ -559,6 +560,32 @@ class ListingReviewQueryServiceTest {
         assertTrue(rights.calls().stream().allMatch(call -> call.startsWith("standings") || call.startsWith("review")),
                 rights.calls().toString());
         assertTrue(units.calls().stream().allMatch(call -> call.startsWith("availability")), units.calls().toString());
+    }
+
+    /**
+     * brokerage-agreement E05-S12 spec S12-D10: each read asks E05 at one instant, the start of the read; the queue asks
+     * once a chunk, here two chunks (250 candidates of an ended agreement before the one it answers).
+     */
+    @Test
+    void rightsPort_oneRequest_oneInstant() {
+        world(RevisionFixtures.pending(1), ListingState.UNPUBLISHED, standing(false, SALE), Set.of(SALE));
+        rights.review(new AdvertisingReviewFacts(UNIT, AGREEMENT, false, true, List.of(), END_DATE, true, true,
+                snapshotTerms(), null, null));
+        decided(RevisionDecision.approved("R1", 1, ReviewCheck.VERSION_2, REVIEWER, DECIDED_AT));
+        standings();
+        for (int index = 1; index <= 250; index++) {
+            putCandidate(index, A_ENDED, SUBMITTED.plusSeconds(index), Set.of(SALE));
+        }
+        putCandidate(251, A_OPEN, SUBMITTED.plusSeconds(251), Set.of(SALE));
+
+        assertAll(
+                () -> OneInstant.assertOwn("queue", rights,
+                        () -> assertEquals(1, service().queue(REVIEWER_VIEWER).items().size())),
+                () -> OneInstant.assertOwn("review", rights, () -> service().review(LISTING, 1, REVIEWER_VIEWER)),
+                () -> OneInstant.assertOwn("decision", rights, () -> service().decision(LISTING, 1, REVIEWER_VIEWER)));
+        assertEquals(List.of("standings [" + A_ENDED + "]", "standings [" + A_OPEN + "]",
+                "standings [" + AGREEMENT + "]", "review " + UNIT + " " + AGREEMENT, "standings [" + AGREEMENT + "]"),
+                rights.calls());
     }
 
     /** E05's standings of the queue tests: open (assignee SALE), ended, mine (assignee REVIEWER); A_GONE has none. */

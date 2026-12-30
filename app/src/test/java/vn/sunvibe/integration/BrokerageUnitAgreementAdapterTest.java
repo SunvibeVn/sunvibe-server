@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -115,22 +116,22 @@ class BrokerageUnitAgreementAdapterTest {
 		}
 
 		@Override
-		public List<AdvertisingRightView> answers(Collection<AdvertisingPair> pairs) {
+		public List<AdvertisingRightView> answers(Collection<AdvertisingPair> pairs, Instant now) {
 			throw new UnsupportedOperationException();
 		}
 
 		@Override
-		public List<AdvertisingRightView> answers(Collection<AdvertisingPair> pairs, List<UnitBasisFacts> units) {
+		public List<AdvertisingRightView> answers(Collection<AdvertisingPair> pairs, List<UnitBasisFacts> units, Instant now) {
 			throw new UnsupportedOperationException();
 		}
 
 		@Override
-		public List<AgreementStandingView> standings(Collection<String> agreementIds) {
+		public List<AgreementStandingView> standings(Collection<String> agreementIds, Instant now) {
 			throw new UnsupportedOperationException();
 		}
 
 		@Override
-		public Optional<AdvertisingRightView> answerUnderShareLock(AdvertisingPair pair) {
+		public Optional<AdvertisingRightView> answerUnderShareLock(AdvertisingPair pair, Instant now) {
 			throw new UnsupportedOperationException();
 		}
 	}

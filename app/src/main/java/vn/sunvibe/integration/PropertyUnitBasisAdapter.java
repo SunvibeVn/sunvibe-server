@@ -41,9 +41,11 @@ public class PropertyUnitBasisAdapter implements UnitBasisPort {
     @Override
     public List<PropertyOwnerFacts> ownersOf(Collection<String> propertyIds) {
         return ownerships.ownershipOf(propertyIds).stream()
-                .map(property -> new PropertyOwnerFacts(property.propertyId(), property.ownerIdOrNull(),
+                .map(property -> new PropertyOwnerFacts(property.propertyId(),
+                        PropertyIntakeBasisAdapter.ownerOrNull(property.ownerOrNull()),
                         property.holdings().stream()
-                                .map(holding -> new IntakeBasisFacts.Holding(holding.userId(), holding.relationType(),
+                                .map(holding -> new IntakeBasisFacts.Holding(
+                                        PropertyIntakeBasisAdapter.ownerOrNull(holding.owner()), holding.relationType(),
                                         holding.verificationState()))
                                 .toList()))
                 .toList();

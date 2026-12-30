@@ -1,6 +1,7 @@
 package vn.sunvibe.integration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
@@ -10,6 +11,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 import vn.sunvibe.brokerage.core.application.shared.external.property.IntakeBasisFacts;
+import vn.sunvibe.brokerage.core.application.shared.external.property.OwnerIdentityFacts;
 import vn.sunvibe.property.core.application.usecase.intake.CompletedIntakeUseCase;
 import vn.sunvibe.property.core.application.usecase.intake.CompletedIntakeView;
 import vn.sunvibe.property.core.application.usecase.intake.CompletedIntakeView.OwnershipHolding;
@@ -56,10 +58,37 @@ class PropertyIntakeBasisAdapterTest {
 		assertEquals(new IntakeBasisFacts("01INTAKE", "01PROPERTY", "USABLE",
 				List.of(new IntakeBasisFacts.Unit("01UNIT1", "P101", List.of()),
 						new IntakeBasisFacts.Unit("01UNIT2", null, List.of("PROPERTY_STOP", "UNIT_STOP"))),
-				"O", List.of(new IntakeBasisFacts.Holding("O", "OWNER", "VERIFIED"),
-						new IntakeBasisFacts.Holding("X", "CO_OWNER", "UNVERIFIED"))), basis);
+				new OwnerIdentityFacts("USER", "O"),
+				List.of(new IntakeBasisFacts.Holding(new OwnerIdentityFacts("USER", "O"), "OWNER", "VERIFIED"),
+						new IntakeBasisFacts.Holding(new OwnerIdentityFacts("USER", "X"), "CO_OWNER", "UNVERIFIED"))), basis);
 		assertEquals(basis, adapter.latestBasisToShow("01LEAD").orElseThrow());
 		assertEquals(List.of("latest 01LEAD", "to show 01LEAD"), calls);
+	}
+
+	/** OW-9 (E05-S12 spec S12-D3): a landlord record arrives as one, on the home and on its rows, in either read. */
+	@Test
+	void latestBasis_recordOwnerAndRows_typeAndIdCopied() {
+		PropertyIntakeBasisAdapter adapter = adapter(Optional.of(new CompletedIntakeView("01INTAKE", "01PROPERTY", READINESS,
+				null, List.of(new OwnershipHolding(null, "OWNER", "VERIFIED", PropertyOwnerView.party("R")),
+						new OwnershipHolding("X", "CO_OWNER", "UNVERIFIED", PropertyOwnerView.user("X"))),
+				PropertyOwnerView.party("R"))));
+
+		IntakeBasisFacts basis = adapter.latestBasis("01LEAD").orElseThrow();
+
+		assertEquals(new OwnerIdentityFacts("PARTY", "R"), basis.ownerOrNull());
+		assertEquals(List.of(new IntakeBasisFacts.Holding(new OwnerIdentityFacts("PARTY", "R"), "OWNER", "VERIFIED"),
+				new IntakeBasisFacts.Holding(new OwnerIdentityFacts("USER", "X"), "CO_OWNER", "UNVERIFIED")), basis.holdings());
+		assertEquals(basis, adapter.latestBasisToShow("01LEAD").orElseThrow());
+	}
+
+	/** OW-9: an owner that property does not know, of the home or of a row, stays missing. */
+	@Test
+	void latestBasis_noOwner_missing() {
+		IntakeBasisFacts basis = adapter(Optional.of(new CompletedIntakeView("01INTAKE", "01PROPERTY", READINESS, null,
+				List.of(new OwnershipHolding(null, "OWNER", "VERIFIED", null)), null))).latestBasis("01LEAD").orElseThrow();
+
+		assertNull(basis.ownerOrNull());
+		assertEquals(List.of(new IntakeBasisFacts.Holding(null, "OWNER", "VERIFIED")), basis.holdings());
 	}
 
 	@Test

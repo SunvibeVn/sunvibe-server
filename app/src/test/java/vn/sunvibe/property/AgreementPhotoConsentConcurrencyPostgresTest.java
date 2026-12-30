@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Date;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -170,8 +171,8 @@ class AgreementPhotoConsentConcurrencyPostgresTest extends AgreementStopApiTestB
 	}
 
 	private AdvertisingRightView underShareLock(Chain chain) {
-		return advertisingRights.answerUnderShareLock(new AdvertisingPair(chain.unitId(), chain.agreementId()))
-				.orElseThrow();
+		return advertisingRights.answerUnderShareLock(new AdvertisingPair(chain.unitId(), chain.agreementId()),
+				Instant.now()).orElseThrow();
 	}
 
 	private Result withdraw(String agreementId, String type, LocalDate reportedOn) throws Exception {

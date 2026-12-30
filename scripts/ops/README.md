@@ -175,8 +175,9 @@ account on, the way back is a corrected release (forward), or a restore, which l
 (section 10). An older image runs on the newer schema only above every floor: those of B1 to E and section 7, and from
 the first start on never below W19 (auth-email-access spec 7.5), whose older code writes accounts without the keys that
 keep one number to one account. For agreements section 7 holds the floor of E05-S11 ("Agreements before a rollback below
-E05-S11") and the check of E05-S9b ("The photo permission before a rollback below E05-S9b"): ask before a rollback below
-any other of their slices. **Switch off, stop every instance, then read the floor numbers**; a number read while the API
+E05-S11"), the check of E05-S9b ("The photo permission before a rollback below E05-S9b") and the floor of E05-S12
+("Agreements of a landlord record before a rollback below E05-S12"): ask before a rollback below any other of their
+slices. **Switch off, stop every instance, then read the floor numbers**; a number read while the API
 runs does not count.
 
 **Cannot be undone:** a mail that was sent; what a person saw while a switch was on; a floor once it is passed.
@@ -323,7 +324,8 @@ come: `landlord-schema-preflight.sql`, as below. With that table and without the
 `forgotten_with_a_value`, `corrected_not_voided` and `typed_value_alone` have to say 0, or the third file fails and the start
 ends. Another number goes to the hub; nothing is repaired by hand. With that constraint only the new table is still to come,
 and no count is needed before it: it reads no row, waits at most 5 seconds for whoever writes evidence, and can be made while
-the nightly backup runs.
+the nightly backup runs. A start that also brings `add_brokerage_agreement_owner_party` (E05-S12) cannot: that file needs
+`brokerage_agreements` alone for a moment, so step 2 holds for it.
 
 1. **Before.** Where the database holds real data, the owner has read the files that are to come and the record holds the date;
    otherwise stop here (SV-353). Then `q landlord-schema-preflight.sql` and keep the output. A line `STOP from 100000`
@@ -1020,6 +1022,12 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
     version that was locked so: a manager refuses it once its paper is recorded, or it lapses. The Sale then opens a new
     draft and writes the name in Vietnamese. One that was activated keeps the name until a new version or the end of the
     agreement.
+- **Agreements of a landlord record before a rollback below E05-S12** (E05-S12 spec S12-D14): since E05-S12 an agreement
+  can belong to a landlord record of the intake instead of an account. Older code cannot load such an agreement: its
+  detail, every page of the agreement list and every read of listings that includes it fail. Count once every instance
+  has stopped. This must answer 0, otherwise roll forward:
+  `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM brokerage_agreements WHERE owner_party_id IS NOT
+  NULL;"` The column stays; it does not disturb the older code.
 - **The staff phone read before the paper path is turned on** (property-create paper-owner spec 7.5; SV-353), and every
   quarter after that. Its switch: section C4.
   1. How many accounts there are, and how many have a `username` and no `phone_key`:

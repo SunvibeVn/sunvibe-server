@@ -222,7 +222,7 @@ class AgreementStopAnswerPostgresTest extends AgreementStopApiTestBase {
 	}
 
 	private AgreementStandingView standing(String agreementId) {
-		return advertisingRights.standings(List.of(agreementId)).getFirst();
+		return advertisingRights.standings(List.of(agreementId), Instant.now()).getFirst();
 	}
 
 	/** The agreement's row on the manager's first page of 50 of the staff list; it must be there. */

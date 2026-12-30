@@ -6,22 +6,28 @@ import vn.sunvibe.listing.core.application.query.AgreementListingsView;
 import vn.sunvibe.listing.core.application.query.ListingView;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingAnswerFacts;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementStandingFacts;
+import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementTermsFacts;
 import vn.sunvibe.listing.core.application.usecase.ListingViewer;
+import vn.sunvibe.listing.core.domain.model.listing.FreshnessSummary;
 import vn.sunvibe.listing.core.domain.model.listing.Listing;
 import vn.sunvibe.listing.core.domain.model.listing.ListingCode;
 import vn.sunvibe.listing.core.domain.model.listing.ListingRevision;
 import vn.sunvibe.listing.core.domain.model.listing.ListingState;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionStatus;
 import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
+import vn.sunvibe.listing.core.domain.repository.ReconfirmationCandidate;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
+import vn.sunvibe.listing.core.testsupport.OneInstant;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.IntStream;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -252,6 +258,39 @@ class ListingQueryServiceTest {
         assertEquals(ListingState.ARCHIVED, view.listings().get(1).state());
         assertFalse(view.creation().viewerMayCreate());
         assertTrue(listings.calls().contains("findNewestByAgreement " + AGREEMENT + " 20"));
+    }
+
+    /**
+     * brokerage-agreement E05-S12 spec S12-D10: each of the six reads asks E05 at one instant, the start of the read; the
+     * list to reconfirm asks once a chunk, here two chunks (250 candidates of an ended agreement before the last one).
+     */
+    @Test
+    void rightsPort_oneRequest_oneInstant() {
+        String ended = id("01JFE");
+        storeOpenListing();
+        standing(false, SALE);
+        answer(true, List.of());
+        rights.terms(UNIT, AGREEMENT, new AgreementTermsFacts(false, DisplayConditionsAssemblerTest.snapshotTerms(), null,
+                null));
+        rights.standing(new AgreementStandingFacts(ended, UNIT, "LONG_TERM_RENT", true, SALE));
+        for (int index = 0; index <= 250; index++) {
+            listings.putCandidate(new ReconfirmationCandidate(id("01JG" + (100 + index)), "TD-7K3M-Q9TX",
+                    index < 250 ? ended : AGREEMENT, ListingState.UNPUBLISHED,
+                    new FreshnessSummary(LocalDate.parse("2026-01-01"), true)));
+        }
+
+        assertAll(
+                () -> OneInstant.assertOwn("listing", rights, () -> service.listing(LISTING, SALE_VIEWER)),
+                () -> OneInstant.assertOwn("revision", rights, () -> service.revision(LISTING, 1, SALE_VIEWER)),
+                () -> OneInstant.assertOwn("termsSources", rights, () -> service.termsSources(LISTING, SALE_VIEWER)),
+                () -> OneInstant.assertOwn("ofAgreement", rights, () -> service.ofAgreement(AGREEMENT, SALE_VIEWER)),
+                () -> OneInstant.assertOwn("freshness", rights, () -> service.freshness(LISTING, SALE_VIEWER)),
+                () -> OneInstant.assertOwn("reconfirmations", rights,
+                        () -> assertEquals(1, service.reconfirmations(SALE_VIEWER).items().size())));
+        assertEquals(List.of("standings [" + AGREEMENT + "]", "standings [" + AGREEMENT + "]",
+                "standings [" + AGREEMENT + "]", "terms " + UNIT + " " + AGREEMENT, "standings [" + AGREEMENT + "]",
+                "answer " + UNIT + " " + AGREEMENT, "standings [" + AGREEMENT + "]", "standings [" + ended + "]",
+                "standings [" + AGREEMENT + "]"), rights.calls());
     }
 
     private AgreementListingsView withAnswer(boolean allowed, List<String> groups, ListingViewer viewer) {

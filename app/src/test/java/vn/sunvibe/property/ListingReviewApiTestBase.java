@@ -36,7 +36,12 @@ abstract class ListingReviewApiTestBase extends ListingRevisionApiTestBase {
 
 	/** A listing of {@code sale} whose revision 1 was completed and submitted over HTTP: Pending review. */
 	Drafting pendingDrafting() throws Exception {
-		Drafting drafting = listingInEffect();
+		return pendingDrafting(inEffect());
+	}
+
+	/** {@link #pendingDrafting()} under the agreement of this chain, which is in effect. */
+	Drafting pendingDrafting(Chain chain) throws Exception {
+		Drafting drafting = listingInEffect(chain);
 		submitted(drafting);
 		return drafting;
 	}

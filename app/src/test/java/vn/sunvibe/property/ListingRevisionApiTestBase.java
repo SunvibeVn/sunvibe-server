@@ -35,7 +35,11 @@ abstract class ListingRevisionApiTestBase extends ListingApiTestBase {
 
 	/** A listing, created by its assigned Sale, under an agreement in effect from today: E05 answers its terms in effect. */
 	Drafting listingInEffect() throws Exception {
-		Chain chain = inEffect();
+		return listingInEffect(inEffect());
+	}
+
+	/** {@link #listingInEffect()} under the agreement of this chain, which is in effect. */
+	Drafting listingInEffect(Chain chain) throws Exception {
 		return new Drafting(chain, newListing(sale, chain.agreementId()));
 	}
 

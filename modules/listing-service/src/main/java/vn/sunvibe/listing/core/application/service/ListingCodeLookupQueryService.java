@@ -76,7 +76,7 @@ public class ListingCodeLookupQueryService implements ListingCodeLookupQueryUseC
         ListingListCandidate candidate = found.get();
         String agreementId = candidate.row().agreementId();
         // (3) the scope, listing BR-5: out of scope is the unknown code's view, and nothing else is read
-        Map<String, AgreementStandingFacts> standings = items.standingsOf(List.of(agreementId));
+        Map<String, AgreementStandingFacts> standings = items.standingsOf(List.of(agreementId), now);
         AgreementStandingFacts standing = standings.get(agreementId);
         String assigneeOrNull = standing == null ? null : standing.basisLeadAssigneeIdOrNull();
         if (!ListingAccessPolicy.mayReadListing(viewer.expandedAuthorities(), viewer.userId(), assigneeOrNull)) {

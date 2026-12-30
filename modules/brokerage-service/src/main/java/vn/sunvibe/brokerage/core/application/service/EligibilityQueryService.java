@@ -25,8 +25,9 @@ import java.util.Optional;
 /**
  * Use Case Implementation - the agreement eligibility of the units of a lead's intake basis (E05-S1 spec 5.2). One
  * read-only transaction that every port joins: one lead read, one readiness computation of the basis with its ownership
- * rows, one owner standing read, and, when the basis has units, one lookup of their unfinished agreements (E05-S2 spec
- * S2-D11). It writes nothing: no access log, History entry or event (spec S1-D7).
+ * rows, one owner standing read when an account owns the home (a landlord record has none), and, when the basis has units,
+ * one lookup of their unfinished agreements (E05-S2 spec S2-D11). It writes nothing: no access log, History entry or event
+ * (spec S1-D7).
  */
 @Service
 @RequiredArgsConstructor
@@ -52,13 +53,9 @@ public class EligibilityQueryService implements EligibilityQueryUseCase {
             return new EligibilityView(NO_BASIS, assignedSale, List.of());
         }
         IntakeBasisFacts basis = found.get();
-        String declared = basis.declaredOwnerIdOrNull();
-        boolean accountEligible = declared != null && accounts.eligibleOwner(declared);
         EligibilityPolicy.Basis policyBasis = new EligibilityPolicy.Basis(basis.state(), basis.units().stream()
                 .map(unit -> new EligibilityPolicy.BasisUnit(unit.unitId(), unit.reasons())).toList());
-        EligibilityPolicy.Owner owner = new EligibilityPolicy.Owner(declared, basis.holdings().stream()
-                .map(holding -> new EligibilityPolicy.Holding(holding.userId(), holding.relation(), holding.verification()))
-                .toList(), accountEligible);
+        EligibilityPolicy.Owner owner = EligibilityOwnerAssembler.ofBasis(basis, accounts);
         Map<String, UnfinishedAgreement> unfinished = unfinishedByUnit(basis);
         List<EligibilityView.UnitEligibility> units = basis.units().stream()
                 .map(unit -> {

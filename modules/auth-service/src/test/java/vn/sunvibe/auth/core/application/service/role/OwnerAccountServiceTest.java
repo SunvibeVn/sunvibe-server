@@ -261,12 +261,12 @@ class OwnerAccountServiceTest {
         users.standing(OWNER_ID, new AccountStanding(UserStatus.ACTIVE.name(), null, 2, NOW));
         users.roleNames(OWNER_ID, Set.of("SALE"));
 
-        assertEquals(new OwnerStanding(false, 2), service.ownerStanding(OWNER_ID));
+        assertEquals(new OwnerStanding(false, false, 2), service.ownerStanding(OWNER_ID));
     }
 
     @Test
     void standing_unknownAccount_notEligible() {
-        assertEquals(new OwnerStanding(false, -1), service.ownerStanding(OWNER_ID));
+        assertEquals(new OwnerStanding(false, false, -1), service.ownerStanding(OWNER_ID));
     }
 
     /** Users whose email reads are counted. */

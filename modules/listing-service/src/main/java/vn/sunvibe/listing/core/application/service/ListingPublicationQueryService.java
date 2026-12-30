@@ -78,7 +78,7 @@ public class ListingPublicationQueryService implements ListingPublicationQueryUs
         Instant now = AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
         ListingRow row = rowOf(listingId);
         // listing-publish E06-S1 spec E06S1-D5: a standing E05 no longer returns reads as ended, with no assignee
-        Optional<AgreementStandingFacts> standing = rights.standings(List.of(row.agreementId())).stream()
+        Optional<AgreementStandingFacts> standing = rights.standings(List.of(row.agreementId()), now).stream()
                 .filter(found -> row.agreementId().equals(found.agreementId()))
                 .findFirst();
         boolean ended = standing.map(AgreementStandingFacts::ended).orElse(true);
@@ -167,8 +167,9 @@ public class ListingPublicationQueryService implements ListingPublicationQueryUs
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ListingPublicPreviewView publicPreview(String listingId, Integer revisionNoOrNull, ListingViewer viewer) {
+        Instant now = AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
         ListingRow row = rowOf(listingId);
-        String assignee = rights.standings(List.of(row.agreementId())).stream()
+        String assignee = rights.standings(List.of(row.agreementId()), now).stream()
                 .filter(found -> row.agreementId().equals(found.agreementId()))
                 .findFirst()
                 .map(AgreementStandingFacts::basisLeadAssigneeIdOrNull)

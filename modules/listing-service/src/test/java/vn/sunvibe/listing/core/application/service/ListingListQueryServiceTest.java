@@ -29,6 +29,7 @@ import vn.sunvibe.listing.core.domain.repository.ListingListCandidate;
 import vn.sunvibe.listing.core.domain.repository.ListingListCriteria;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
+import vn.sunvibe.listing.core.testsupport.OneInstant;
 import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
 import vn.sunvibe.listing.core.testsupport.StubUnitInventoryPort;
@@ -370,6 +371,25 @@ class ListingListQueryServiceTest {
 
         assertEquals(new ListingListView(List.of(), false, null),
                 answer(query(ListingState.PAUSED, true, null, null, null, null, null), MANAGER));
+    }
+
+    /**
+     * brokerage-agreement E05-S12 spec S12-D10: the check of a SALE's cursor, the standings of the chunk and its display
+     * facts are asked at one instant: the one given, or the start of the request.
+     */
+    @Test
+    void rightsPort_oneRequest_oneInstant() {
+        everyCase();
+        ListingListQuery fromOccupied = new ListingListQuery(null, null, null, null, null, null, null, idOf(OCCUPIED));
+
+        assertAll(
+                () -> OneInstant.assertGiven("listingsAt", rights, NOW,
+                        () -> assertEquals(1, service().listingsAt(fromOccupied, SALE_VIEWER, NOW).items().size())),
+                () -> OneInstant.assertOwn("listings", rights, () -> service().listings(fromOccupied, SALE_VIEWER)));
+        List<String> oneRequest = List.of("standings [01A" + "%023d".formatted(OCCUPIED) + "]",
+                "standings [01A" + "%023d".formatted(HOLDING) + "]",
+                "displayFacts [01U" + "%023d".formatted(HOLDING) + " 01A" + "%023d".formatted(HOLDING) + "]");
+        assertEquals(List.of(oneRequest, oneRequest), List.of(rights.calls().subList(0, 3), rights.calls().subList(3, 6)));
     }
 
     // ---- fixtures

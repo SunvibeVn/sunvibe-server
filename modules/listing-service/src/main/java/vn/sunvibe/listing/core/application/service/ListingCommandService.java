@@ -134,7 +134,7 @@ public class ListingCommandService implements ListingCommandUseCase {
         // listing BR-16, listing-publish US-1 AC-3: only a SALE or SALE_LEADER who holds the agreement's basis lead now
         // creates; an unknown agreement, another holder and another transaction type answer the same "not found"
         // (listing BR-5), read before anything else so nothing about the agreement is told
-        AgreementStandingFacts standing = rights.standings(List.of(agreementId)).stream()
+        AgreementStandingFacts standing = rights.standings(List.of(agreementId), now).stream()
                 .filter(found -> agreementId.equals(found.agreementId()))
                 .findFirst()
                 .filter(found -> ListingAccessPolicy.mayCreate(viewer.expandedAuthorities(), viewer.userId(),
@@ -150,7 +150,7 @@ public class ListingCommandService implements ListingCommandUseCase {
         }
         // listing-publish BR-1, LP-1 and ADR-012 decision 2 "Commands": E05's answer read under FOR SHARE on the
         // agreement row, so a stop committed first refuses the create and one that starts later waits for its commit
-        ListingCreatePolicy.AnswerFacts answer = rights.answerUnderShareLock(standing.unitId(), agreementId)
+        ListingCreatePolicy.AnswerFacts answer = rights.answerUnderShareLock(standing.unitId(), agreementId, now)
                 .map(ListingCommandService::toDomain)
                 .orElse(null);
         List<AgreementReasonGroup> refusals = ListingCreatePolicy.refusals(false, answer);
@@ -177,7 +177,7 @@ public class ListingCommandService implements ListingCommandUseCase {
 
     private RevisionCommandResult startRevisionInTransaction(RevisionStartCommand command, ListingViewer viewer) {
         Instant now = now();
-        Listing listing = loadForDrafting(command.listingId(), null, command.dataVersion(), viewer);
+        Listing listing = loadForDrafting(command.listingId(), null, command.dataVersion(), viewer, now);
         // listing-publish US-2 AC-6, BR-6: a new empty Draft only while no revision is open; created by the caller
         ListingRevision started = listing.startRevision(ids.generateId(), ids.generateId(), viewer.userId(), now);
         return written(listing, started);
@@ -191,7 +191,7 @@ public class ListingCommandService implements ListingCommandUseCase {
     private RevisionCommandResult saveContentInTransaction(RevisionSaveCommand command, ListingViewer viewer) {
         Instant now = now();
         Listing listing = loadForDrafting(command.listingId(), command.revisionNoOrNull(), command.dataVersion(),
-                viewer);
+                viewer, now);
         int revisionNo = targetOf(listing, command.revisionNoOrNull());
         // listing-search E07-S9 spec E07S9-D4: read at the data version just checked and written behind the listing's row
         // version, so the choice kept is never an older one
@@ -210,14 +210,14 @@ public class ListingCommandService implements ListingCommandUseCase {
     private RevisionCommandResult captureTermsInTransaction(TermsCaptureCommand command, ListingViewer viewer) {
         Instant now = now();
         Listing listing = loadForDrafting(command.listingId(), command.revisionNoOrNull(), command.dataVersion(),
-                viewer);
+                viewer, now);
         int revisionNo = targetOf(listing, command.revisionNoOrNull());
         // the status first, so a locked revision is refused whatever E05 answers (plan E06S2-P6)
         listing.requireDraft(revisionNo);
         TermsSource source = TermsSource.valueOf(command.source());
         // listing-publish BR-4: a value copy of the version the Sale chose, read without a lock; no answer, an ended
         // agreement or a version E05 does not have now cannot be copied
-        AgreementTermsFacts facts = rights.terms(listing.unitId(), listing.agreementId())
+        AgreementTermsFacts facts = rights.terms(listing.unitId(), listing.agreementId(), now)
                 .filter(found -> !found.ended())
                 .orElseThrow(ListingRefusedException::termsSourceAbsent);
         AgreementTermsFacts.Terms chosen = source == TermsSource.IN_EFFECT ? facts.inEffectOrNull() : facts.pendingOrNull();
@@ -241,7 +241,7 @@ public class ListingCommandService implements ListingCommandUseCase {
         // submission takes the row lock those commands take and reads the photos after it: a photo either joined before
         // and is checked here, or finds the revision no longer a Draft
         Listing listing = lockForSubmission(command.listingId(), command.revisionNoOrNull(), command.dataVersion(),
-                viewer);
+                viewer, now);
         int revisionNo = targetOf(listing, command.revisionNoOrNull());
         DraftPhotos photos = listings.findDraftPhotos(listing.id(), revisionNo, now);
         // listing-publish US-2 AC-4: every violation answers before property is read, so a broken profile cannot hide
@@ -262,7 +262,7 @@ public class ListingCommandService implements ListingCommandUseCase {
     private RevisionCommandResult withdrawInTransaction(RevisionWithdrawCommand command, ListingViewer viewer) {
         Instant now = now();
         Listing listing = loadForDrafting(command.listingId(), command.revisionNoOrNull(), command.dataVersion(),
-                viewer);
+                viewer, now);
         int revisionNo = targetOf(listing, command.revisionNoOrNull());
         ListingRevision withdrawn = listing.withdraw(revisionNo, ids.generateId(), viewer.userId(), now);
         return written(listing, withdrawn);
@@ -281,7 +281,7 @@ public class ListingCommandService implements ListingCommandUseCase {
     private RevisionCommandResult copyRevisionInTransaction(RevisionCopyCommand command, ListingViewer viewer) {
         Instant now = now();
         Listing listing = loadForDrafting(command.listingId(), command.revisionNoOrNull(), command.dataVersion(),
-                viewer);
+                viewer, now);
         int sourceNo = targetOf(listing, command.revisionNoOrNull());
         ListingRevision copy = listing.copyRevision(sourceNo, ids.generateId(), ids.generateId(), viewer.userId(),
                 now);
@@ -304,7 +304,7 @@ public class ListingCommandService implements ListingCommandUseCase {
 
     private FreshnessRecordResult recordFreshnessInTransaction(FreshnessRecordCommand command, ListingViewer viewer) {
         Instant now = now();
-        ListingRow row = loadForRecording(command.listingId(), viewer);
+        ListingRow row = loadForRecording(command.listingId(), viewer, now);
         // listing BR-3: a command acts on the version its caller read
         if (row.rowVersion() != command.dataVersion()) {
             throw new ListingChangedException();
@@ -377,14 +377,14 @@ public class ListingCommandService implements ListingCommandUseCase {
      * reads nothing; the listing and its agreement's standing name the caller as the assignee (a standing E05 no longer
      * returns names nobody); not archived, stored or because the agreement ended.
      */
-    private ListingRow loadForRecording(String listingId, ListingViewer viewer) {
+    private ListingRow loadForRecording(String listingId, ListingViewer viewer, Instant now) {
         if (listingId == null || !ID.matcher(listingId).matches()) {
             throw new ListingNotFoundException();
         }
         ListingRow row = listings.findRow(listingId).orElseThrow(ListingNotFoundException::new);
         // listing BR-16, listing-publish section 2: only the SALE or SALE_LEADER who holds the basis lead now records;
         // anyone else in those roles reads "not found" (listing BR-5)
-        AgreementStandingFacts standing = rights.standings(List.of(row.agreementId())).stream()
+        AgreementStandingFacts standing = rights.standings(List.of(row.agreementId()), now).stream()
                 .filter(found -> row.agreementId().equals(found.agreementId()))
                 .findFirst()
                 .filter(found -> ListingAccessPolicy.mayRecordFreshness(viewer.expandedAuthorities(), viewer.userId(),
@@ -481,12 +481,12 @@ public class ListingCommandService implements ListingCommandUseCase {
      * data version.
      */
     private Listing loadForDrafting(String listingId, Integer targetRevisionNoOrNull, long dataVersion,
-                                    ListingViewer viewer) {
+                                    ListingViewer viewer, Instant now) {
         if (listingId == null || !ID.matcher(listingId).matches()) {
             throw new ListingNotFoundException();
         }
         ListingRow row = listings.findRow(listingId).orElseThrow(ListingNotFoundException::new);
-        requireDraftable(row, viewer);
+        requireDraftable(row, viewer, now);
         return workingSetOf(listingId, targetRevisionNoOrNull, dataVersion);
     }
 
@@ -499,7 +499,7 @@ public class ListingCommandService implements ListingCommandUseCase {
      * the listing changed, as for a version other than theirs.
      */
     private Listing lockForSubmission(String listingId, Integer targetRevisionNoOrNull, long dataVersion,
-                                      ListingViewer viewer) {
+                                      ListingViewer viewer, Instant now) {
         if (listingId == null || !ID.matcher(listingId).matches()) {
             throw new ListingNotFoundException();
         }
@@ -507,7 +507,7 @@ public class ListingCommandService implements ListingCommandUseCase {
         Optional<Long> locked = listings.lockRow(listingId);
         ListingRow row = locked.isEmpty() || locked.get() == read.rowVersion() ? read
                 : listings.findRow(listingId).orElseThrow(ListingChangedException::new);
-        requireDraftable(row, viewer);
+        requireDraftable(row, viewer, now);
         // listing BR-3: a command acts on the version its caller read
         if (locked.isEmpty() || locked.get() != dataVersion) {
             throw new ListingChangedException();
@@ -515,10 +515,10 @@ public class ListingCommandService implements ListingCommandUseCase {
         return workingSetOf(listingId, targetRevisionNoOrNull, dataVersion);
     }
 
-    private void requireDraftable(ListingRow row, ListingViewer viewer) {
+    private void requireDraftable(ListingRow row, ListingViewer viewer, Instant now) {
         // listing BR-16, listing-publish section 2: only the SALE or SALE_LEADER who holds the basis lead now drafts;
         // anyone else in those roles reads "not found" (listing BR-5)
-        AgreementStandingFacts standing = rights.standings(List.of(row.agreementId())).stream()
+        AgreementStandingFacts standing = rights.standings(List.of(row.agreementId()), now).stream()
                 .filter(found -> row.agreementId().equals(found.agreementId()))
                 .findFirst()
                 .filter(found -> ListingAccessPolicy.mayDraft(viewer.expandedAuthorities(), viewer.userId(),

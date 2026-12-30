@@ -111,9 +111,9 @@ final class ListingListItemAssembler {
     }
 
     /** E05's standings by agreement; an agreement answered twice is a broken port and fails the read. */
-    Map<String, AgreementStandingFacts> standingsOf(List<String> agreementIds) {
+    Map<String, AgreementStandingFacts> standingsOf(List<String> agreementIds, Instant now) {
         Map<String, AgreementStandingFacts> byAgreement = new HashMap<>();
-        for (AgreementStandingFacts standing : rights.standings(agreementIds)) {
+        for (AgreementStandingFacts standing : rights.standings(agreementIds, now)) {
             if (byAgreement.putIfAbsent(standing.agreementId(), standing) != null) {
                 throw new IllegalStateException("E05 answered one agreement's standing twice");
             }

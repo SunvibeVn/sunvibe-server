@@ -18,6 +18,7 @@ import vn.sunvibe.listing.core.application.shared.external.brokerage.UnitDisplay
 import vn.sunvibe.property.core.application.usecase.intake.UnitIntakeUseCase;
 import vn.sunvibe.property.core.application.usecase.intake.UnitIntakeView;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -26,8 +27,9 @@ import java.util.Optional;
  * Cross-module composition (listing-publish E06-S1 spec E06S1-D9, ADR-009): answers listing-service's advertising port
  * with brokerage-service's published, viewer-less {@link AdvertisingRightUseCase}, after listing checked its caller.
  * It forwards each call, the locked one to the locked read (ADR-012 decision 2), and copies the fields; the reason and
- * type codes pass as E05 sends them, unmapped. It joins the caller's transaction. For {@link #displayFacts} it reads
- * the units from property-service's {@link UnitIntakeUseCase} itself and gives them to both (SV-362).
+ * type codes pass as E05 sends them, unmapped, and the caller's instant goes on as it is. It joins the caller's
+ * transaction. For {@link #displayFacts} it reads the units from property-service's {@link UnitIntakeUseCase} itself and
+ * gives them to both (SV-362).
  */
 @Component
 @RequiredArgsConstructor
@@ -40,20 +42,20 @@ public class BrokerageAdvertisingRightAdapter implements AdvertisingRightPort {
     private final UnitIntakeUseCase intakes;
 
     @Override
-    public List<AgreementStandingFacts> standings(Collection<String> agreementIds) {
-        return rights.standings(agreementIds).stream().map(BrokerageAdvertisingRightAdapter::toFacts).toList();
+    public List<AgreementStandingFacts> standings(Collection<String> agreementIds, Instant now) {
+        return rights.standings(agreementIds, now).stream().map(BrokerageAdvertisingRightAdapter::toFacts).toList();
     }
 
     @Override
-    public Optional<AdvertisingAnswerFacts> answer(String unitId, String agreementId) {
-        return rights.answers(List.of(new AdvertisingPair(unitId, agreementId))).stream()
+    public Optional<AdvertisingAnswerFacts> answer(String unitId, String agreementId, Instant now) {
+        return rights.answers(List.of(new AdvertisingPair(unitId, agreementId)), now).stream()
                 .findFirst()
                 .map(BrokerageAdvertisingRightAdapter::toFacts);
     }
 
     @Override
-    public Optional<AdvertisingAnswerFacts> answerUnderShareLock(String unitId, String agreementId) {
-        return rights.answerUnderShareLock(new AdvertisingPair(unitId, agreementId))
+    public Optional<AdvertisingAnswerFacts> answerUnderShareLock(String unitId, String agreementId, Instant now) {
+        return rights.answerUnderShareLock(new AdvertisingPair(unitId, agreementId), now)
                 .map(BrokerageAdvertisingRightAdapter::toFacts);
     }
 
@@ -62,8 +64,8 @@ public class BrokerageAdvertisingRightAdapter implements AdvertisingRightPort {
      * terms in effect, pending start date and pending terms copied as they are; listing applies the bounds.
      */
     @Override
-    public Optional<AgreementTermsFacts> terms(String unitId, String agreementId) {
-        return rights.answers(List.of(new AdvertisingPair(unitId, agreementId))).stream()
+    public Optional<AgreementTermsFacts> terms(String unitId, String agreementId, Instant now) {
+        return rights.answers(List.of(new AdvertisingPair(unitId, agreementId)), now).stream()
                 .findFirst()
                 .map(view -> new AgreementTermsFacts(view.ended(), toFacts(view.termsInEffectOrNull()),
                         view.pendingStartDateOrNull(), toFacts(view.pendingTermsOrNull())));
@@ -74,8 +76,8 @@ public class BrokerageAdvertisingRightAdapter implements AdvertisingRightPort {
      * copied as it is and the terms translated as {@link #terms} translates them; listing maps the codes.
      */
     @Override
-    public Optional<AdvertisingReviewFacts> review(String unitId, String agreementId) {
-        return rights.answers(List.of(new AdvertisingPair(unitId, agreementId))).stream()
+    public Optional<AdvertisingReviewFacts> review(String unitId, String agreementId, Instant now) {
+        return rights.answers(List.of(new AdvertisingPair(unitId, agreementId)), now).stream()
                 .findFirst()
                 .map(BrokerageAdvertisingRightAdapter::toReviewFacts);
     }
@@ -85,22 +87,24 @@ public class BrokerageAdvertisingRightAdapter implements AdvertisingRightPort {
      * {@link #review} copies it; an empty set makes no call.
      */
     @Override
-    public List<AdvertisingReviewFacts> reviews(Collection<UnitAgreementPair> pairs) {
+    public List<AdvertisingReviewFacts> reviews(Collection<UnitAgreementPair> pairs, Instant now) {
         if (pairs.isEmpty()) {
             return List.of();
         }
-        return rights.answers(toPairs(pairs)).stream()
+        return rights.answers(toPairs(pairs), now).stream()
                 .map(BrokerageAdvertisingRightAdapter::toReviewFacts)
                 .toList();
     }
 
     /**
-     * SV-362: one read of the units for E05's answers and for listing's availability. In one snapshot only the clock could
-     * tell two reads apart: an ownership row counts from its first day on. E05 reads the owners after the units, so when
-     * a day begins in between, a second owner of that day still refuses the unit.
+     * SV-362: one read of the units for E05's answers and for listing's availability. In one snapshot only a date could
+     * tell two reads apart, and three are taken in this order: the caller's instant, then property's own date for the
+     * units, then its date for the owners (brokerage-agreement E05-S12 spec S12-D11). The agreement's dates are judged at
+     * the caller's instant, the ownership rows at the later dates. So when a day begins in between, a version that starts
+     * on it is not yet in effect, and a second owner whose row starts on it still refuses the unit.
      */
     @Override
-    public UnitDisplayFacts displayFacts(Collection<UnitAgreementPair> pairs) {
+    public UnitDisplayFacts displayFacts(Collection<UnitAgreementPair> pairs, Instant now) {
         if (pairs.isEmpty()) {
             return new UnitDisplayFacts(List.of(), List.of());
         }
@@ -111,7 +115,7 @@ public class BrokerageAdvertisingRightAdapter implements AdvertisingRightPort {
         List<String> unitIds = pairs.stream().map(UnitAgreementPair::unitId).distinct().toList();
         List<UnitIntakeView> units = intakes.forUnits(unitIds);
         List<AdvertisingRightView> answers = rights.answers(toPairs(pairs),
-                units.stream().map(PropertyUnitBasisAdapter::toBasis).toList());
+                units.stream().map(PropertyUnitBasisAdapter::toBasis).toList(), now);
         return new UnitDisplayFacts(answers.stream().map(BrokerageAdvertisingRightAdapter::toReviewFacts).toList(),
                 units.stream().map(PropertyUnitInventoryAdapter::toAvailability).toList());
     }

@@ -115,7 +115,8 @@ public class ListingPhotoReadService implements ListingPhotoReadUseCase {
         requireWellFormed(listingId);
         requireWellFormed(photoId);
         Image image = Image.of(variant);
-        String key = reading.execute(status -> keyOf(listingId, photoId, image, viewer));
+        Instant now = now();
+        String key = reading.execute(status -> keyOf(listingId, photoId, image, viewer, now));
 
         PhotoReadSlots.Slot slot = slots.take(viewer.userId());
         PhotoReadView opened = null;
@@ -132,11 +133,11 @@ public class ListingPhotoReadService implements ListingPhotoReadUseCase {
     }
 
     /** Spec 4.2 rows 5 and 6: one answer for everything out of scope, before the photo's state is looked at. */
-    private String keyOf(String listingId, String photoId, Image image, ListingViewer viewer) {
+    private String keyOf(String listingId, String photoId, Image image, ListingViewer viewer, Instant now) {
         ListingRow row = listings.findRow(listingId).orElseThrow(ListingNotFoundException::new);
         // listing BR-5, BR-16: reviewers and managers read every listing, a SALE only while the current assignee
         if (!ListingAccessPolicy.mayReadListing(viewer.expandedAuthorities(), viewer.userId(),
-                assigneeOf(row.agreementId()))) {
+                assigneeOf(row.agreementId(), now))) {
             throw new ListingNotFoundException();
         }
         ListingPhoto photo = photos.findHeld(listingId, photoId).orElseThrow(ListingNotFoundException::new);
@@ -184,8 +185,8 @@ public class ListingPhotoReadService implements ListingPhotoReadUseCase {
     }
 
     /** The current assignee of the agreement's basis lead; null when unassigned or E05 no longer returns a standing. */
-    private String assigneeOf(String agreementId) {
-        return rights.standings(List.of(agreementId)).stream()
+    private String assigneeOf(String agreementId, Instant now) {
+        return rights.standings(List.of(agreementId), now).stream()
                 .filter(standing -> agreementId.equals(standing.agreementId()))
                 .findFirst()
                 .map(AgreementStandingFacts::basisLeadAssigneeIdOrNull)

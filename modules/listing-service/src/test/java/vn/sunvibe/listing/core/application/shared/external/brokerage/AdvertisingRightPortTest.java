@@ -2,6 +2,7 @@ package vn.sunvibe.listing.core.application.shared.external.brokerage;
 
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -20,35 +21,36 @@ class AdvertisingRightPortTest {
     void setForms_default_unsupported() {
         AdvertisingRightPort port = new AdvertisingRightPort() {
             @Override
-            public List<AgreementStandingFacts> standings(Collection<String> agreementIds) {
+            public List<AgreementStandingFacts> standings(Collection<String> agreementIds, Instant now) {
                 return List.of();
             }
 
             @Override
-            public Optional<AdvertisingAnswerFacts> answer(String unitId, String agreementId) {
+            public Optional<AdvertisingAnswerFacts> answer(String unitId, String agreementId, Instant now) {
                 return Optional.empty();
             }
 
             @Override
-            public Optional<AdvertisingAnswerFacts> answerUnderShareLock(String unitId, String agreementId) {
+            public Optional<AdvertisingAnswerFacts> answerUnderShareLock(String unitId, String agreementId, Instant now) {
                 return Optional.empty();
             }
 
             @Override
-            public Optional<AgreementTermsFacts> terms(String unitId, String agreementId) {
+            public Optional<AgreementTermsFacts> terms(String unitId, String agreementId, Instant now) {
                 return Optional.empty();
             }
 
             @Override
-            public Optional<AdvertisingReviewFacts> review(String unitId, String agreementId) {
+            public Optional<AdvertisingReviewFacts> review(String unitId, String agreementId, Instant now) {
                 return Optional.empty();
             }
         };
+        Instant now = Instant.parse("2026-11-30T03:00:00Z");
 
         List<UnitAgreementPair> pairs = List.of(new UnitAgreementPair("01UNIT00000000000000000001",
                 "01AGREEMENT000000000000001"));
         assertAll(
-                () -> assertThrows(UnsupportedOperationException.class, () -> port.reviews(pairs)),
-                () -> assertThrows(UnsupportedOperationException.class, () -> port.displayFacts(pairs)));
+                () -> assertThrows(UnsupportedOperationException.class, () -> port.reviews(pairs, now)),
+                () -> assertThrows(UnsupportedOperationException.class, () -> port.displayFacts(pairs, now)));
     }
 }
