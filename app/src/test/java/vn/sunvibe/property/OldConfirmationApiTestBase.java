@@ -192,6 +192,8 @@ abstract class OldConfirmationApiTestBase extends CaseAnswerApiTestBase {
 		if (context.status() == 200) {
 			JsonNode read = context.body().path("accountConfirmations");
 			assertFalse(read.path("endable").asBoolean(true), read.toString());
+		} else {
+			assertEquals(404, context.status(), context.rawBody());
 		}
 		assertNotStored(409, code, leadId, oldConfirmations(proofId, "AGREED"));
 	}

@@ -13619,7 +13619,7 @@
                 }
               }
             },
-            "description" : "OWNER_PATH_CLOSED; INTAKE_STATE: there is nothing to answer about, or AGREED with evidence that can neither be accepted nor was; or CONCURRENT_MODIFICATION: AGREED while the lead's latest evidence names another landlord"
+            "description" : "OWNER_PATH_CLOSED; INTAKE_STATE: there is nothing to answer about, or AGREED with evidence that can neither be accepted nor was; or CONCURRENT_MODIFICATION: AGREED while the lead's latest evidence names another landlord, or, for every answer, another change held the landlord's record; nothing was stored"
           },
           "413" : {
             "content" : {

@@ -390,6 +390,7 @@ class OldConfirmationAnswerRulesApiPostgresTest extends OldConfirmationApiTestBa
 		String lead = account.leadId();
 		String caseId = openCase(lead, home("Answer No Trace Home"));
 		List<Object> before = shownOf(lead, caseId);
+		List<Object> storedBefore = storedOf(lead);
 		List<Map<String, Object>> logged = jdbc.queryForList("select * from inventory_access_logs where lead_id = ? order by id", lead);
 		String basis = "Zebra lampshade in the hallway";
 
@@ -399,6 +400,7 @@ class OldConfirmationAnswerRulesApiPostgresTest extends OldConfirmationApiTestBa
 		}
 		stored(lead, with(oldConfirmations(latestEvidence(lead), "AGREED"), "basis", basis));
 		assertEquals(before, shownOf(lead, caseId));
+		assertEquals(storedBefore, storedOf(lead), "an answer leaves nothing in the trail of the lead either");
 		notHeard(account);
 
 		assertEquals(before, shownOf(lead, caseId));

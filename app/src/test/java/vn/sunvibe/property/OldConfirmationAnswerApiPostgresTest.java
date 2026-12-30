@@ -75,7 +75,7 @@ class OldConfirmationAnswerApiPostgresTest extends OldConfirmationApiTestBase {
 		acceptedEvidence(another, NAME, phone);
 		readyToLink(another, home);
 		completed(another.leadId());
-		agreed(lead);
+		yes(lead);
 		List<Object> state = stateOf(lead);
 		List<Object> ofAnother = stateOf(another.leadId());
 

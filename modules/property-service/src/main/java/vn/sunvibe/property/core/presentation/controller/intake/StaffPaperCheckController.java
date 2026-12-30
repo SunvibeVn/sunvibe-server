@@ -182,7 +182,8 @@ public class StaffPaperCheckController {
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "OWNER_PATH_CLOSED; INTAKE_STATE: there is nothing to answer about, or"
                     + " AGREED with evidence that can neither be accepted nor was; or CONCURRENT_MODIFICATION: AGREED while the lead's"
-                    + " latest evidence names another landlord",
+                    + " latest evidence names another landlord, or, for every answer, another change held the landlord's record;"
+                    + " nothing was stored",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
                     + "needs; nothing was stored, send the same request again",
