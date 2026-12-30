@@ -1688,7 +1688,9 @@ dumps. `$F` and `$T` are those of the comparison above.
    query below lists every lead whose latest answer is a yes, the newest first. Its answer is handled as the monthly list of
    C4: one ADMIN gets it as a file and opens the check of each lead, a lead they had a part in goes to another checker who had
    none, then the file is deleted, and it goes into no ticket, chat or log. They ask the colleagues who checked in that time.
-   Only where a no or a doubt was heard since do they store it again: a doubt needs no call, a no needs a new one.
+   Only where a no or a doubt was heard since do they store it again: a doubt needs no call, a no needs a new one. When
+   nobody remembers, they store a doubt: the accounts count again until an independent checker has asked the landlord once
+   more.
 
    ```sql
    SELECT lead_id, recorded_at FROM (
