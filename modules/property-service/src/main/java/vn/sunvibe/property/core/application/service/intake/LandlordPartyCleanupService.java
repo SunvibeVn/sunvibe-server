@@ -45,7 +45,7 @@ import java.util.stream.Collectors;
  * again under its lock, so runs may overlap and one row that fails keeps no other from its turn. The look is a transaction that
  * has ended by then: the first read of the lead in the one that writes is its lock.
  * <p>
- * Other jobs wait for the thread of this one, so all of it is bounded: a pass in time and in what it changes, and each
+ * Other jobs wait for the thread of this one, so all of it is bounded: the run in time, a pass in what it changes, and each
  * transaction, the looks too, as a command is.
  */
 @Slf4j
@@ -53,6 +53,7 @@ import java.util.stream.Collectors;
 public class LandlordPartyCleanupService implements LandlordPartyCleanupUseCase {
 
     private static final int PAGE = 200;
+    private static final int PASSES = 4;
     /** Before every id. */
     private static final String START = "";
 
@@ -74,7 +75,7 @@ public class LandlordPartyCleanupService implements LandlordPartyCleanupUseCase 
     /**
      * @param keepDays   how long a name and a phone stay after their record or evidence has ended
      * @param maxChanged the most leads or rows that one pass changes in one run
-     * @param maxTime    how long one pass begins with another lead or row
+     * @param maxTime    how long a run begins with another lead or row; a pass has its share of what the ones before it left
      */
     public LandlordPartyCleanupService(CommandTransaction commands, PlatformTransactionManager transactionManager,
                                        LockWaitPort lockWaits, IntakeCommandSupport support, LiveProofs liveProofs,
@@ -83,7 +84,7 @@ public class LandlordPartyCleanupService implements LandlordPartyCleanupUseCase 
                                        LandlordPartyDomainRepository parties,
                                        @Value("${app.property.intake.landlord-cleanup.keep-days:30}") int keepDays,
                                        @Value("${app.property.intake.landlord-cleanup.max-changed:2000}") int maxChanged,
-                                       @Value("${app.property.intake.landlord-cleanup.max-time:15s}") Duration maxTime) {
+                                       @Value("${app.property.intake.landlord-cleanup.max-time:30s}") Duration maxTime) {
         if (keepDays < 1) {
             throw new IllegalArgumentException("app.property.intake.landlord-cleanup.keep-days is 1 or more.");
         }
@@ -129,9 +130,12 @@ public class LandlordPartyCleanupService implements LandlordPartyCleanupUseCase 
         }
     }
 
-    /** The sums of a run. */
+    /** The sums of a run, and the time it has. */
     private static final class Sums {
 
+        private final long end;
+        private int passesLeft = PASSES;
+        private long endOfPass;
         private int voided;
         private int discarded;
         private int forgotten;
@@ -139,6 +143,10 @@ public class LandlordPartyCleanupService implements LandlordPartyCleanupUseCase 
         private int skipped;
         private int failed;
         private boolean more;
+
+        private Sums(Duration time) {
+            end = System.nanoTime() + time.toNanos();
+        }
 
         private void add(Change change) {
             voided += change.voided();
@@ -148,6 +156,16 @@ public class LandlordPartyCleanupService implements LandlordPartyCleanupUseCase 
             skipped += change.held() ? 1 : 0;
         }
 
+        private void beginPass() {
+            long now = System.nanoTime();
+            endOfPass = now + Math.max(0, end - now) / passesLeft;
+            passesLeft--;
+        }
+
+        private boolean isPassOver() {
+            return System.nanoTime() - endOfPass >= 0;
+        }
+
         private Result result() {
             return new Result(voided, discarded, forgotten, typedCleared, skipped, failed, more);
         }
@@ -155,7 +173,7 @@ public class LandlordPartyCleanupService implements LandlordPartyCleanupUseCase 
 
     @Override
     public Result run() {
-        Sums sums = new Sums();
+        Sums sums = new Sums(maxTime);
         pass("evidence that waits", this::leadsDue, this::endWaiting, sums);
         pass("unused records", each(after -> parties.findUnused(after, PAGE)), this::discard, sums);
         pass("records to forget", each(after -> parties.findToForget(lastEnd(IntakeCommandSupport.now()), after, PAGE)),
@@ -190,6 +208,7 @@ public class LandlordPartyCleanupService implements LandlordPartyCleanupUseCase 
     /** A pass that cannot look ends, and the next one has its turn. The log names the kinds of failures and no row. */
     private void pass(String name, Look look, Function<String, Change> handle, Sums sums) {
         Map<String, Integer> failures = new TreeMap<>();
+        sums.beginPass();
         try {
             goThrough(look, handle, sums, failures);
         } catch (RuntimeException e) {
@@ -206,13 +225,12 @@ public class LandlordPartyCleanupService implements LandlordPartyCleanupUseCase 
     }
 
     private void goThrough(Look look, Function<String, Change> handle, Sums sums, Map<String, Integer> failures) {
-        long began = System.nanoTime();
         int changed = 0;
         String after = START;
         while (after != null) {
             Page page = look.after(after, failures);
             for (String id : page.due()) {
-                if (changed >= maxChanged || isOver(began)) {
+                if (changed >= maxChanged || sums.isPassOver()) {
                     sums.more = true;
                     return;
                 }
@@ -221,15 +239,11 @@ public class LandlordPartyCleanupService implements LandlordPartyCleanupUseCase 
                 changed += change.any() ? 1 : 0;
             }
             after = page.nextAfterOrNull();
-            if (after != null && isOver(began)) {
+            if (after != null && sums.isPassOver()) {
                 sums.more = true;
                 return;
             }
         }
-    }
-
-    private boolean isOver(long began) {
-        return System.nanoTime() - began >= maxTime.toNanos();
     }
 
     private Change inItsTransaction(String id, Function<String, Change> handle, Map<String, Integer> failures) {

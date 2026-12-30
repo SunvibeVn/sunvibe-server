@@ -702,10 +702,14 @@ class LandlordPartyCleanupPostgresTest extends LandlordApiTestBase {
 
 	/** The clean-up of this context that waits for no lock for long. */
 	private LandlordPartyCleanupUseCase impatient() {
-		PostgresLockWaitAdapter shortWaits = new PostgresLockWaitAdapter(jdbc, Duration.ofMillis(200), Duration.ofSeconds(20));
-		context.getBeanFactory().autowireBean(shortWaits);
-		return with(Map.of(), Map.of("postgresLockWaitAdapter", shortWaits, "commandTransaction",
-				new CommandTransaction(shortWaits, transactionManager)));
+		return waitingFor(Duration.ofMillis(200), Map.of());
+	}
+
+	private LandlordPartyCleanupUseCase waitingFor(Duration lock, Map<String, Object> settings) {
+		PostgresLockWaitAdapter waits = new PostgresLockWaitAdapter(jdbc, lock, Duration.ofSeconds(20));
+		context.getBeanFactory().autowireBean(waits);
+		return with(settings, Map.of("postgresLockWaitAdapter", waits, "commandTransaction",
+				new CommandTransaction(waits, transactionManager)));
 	}
 
 	/**
@@ -722,6 +726,23 @@ class LandlordPartyCleanupPostgresTest extends LandlordApiTestBase {
 			assertEquals(new LandlordPartyCleanupUseCase.Result(0, 0, 0, 0, 0, 4, false), run.get(30, TimeUnit.SECONDS));
 		}
 		assertEquals(changed(0, 1, 0, 0), cleanUp.run());
+	}
+
+	/** The time is that of the run, and a pass that uses up its share leaves theirs to the later ones. */
+	@Test
+	void job_firstPassHeldUp_leavesTimeToTheOthers() throws Exception {
+		String one = waitingLead("Cleanup Share One").leadId();
+		String other = waitingLead("Cleanup Share Other").leadId();
+		closed(one);
+		closed(other);
+		unused();
+		LandlordPartyCleanupUseCase hurried = waitingFor(Duration.ofSeconds(2), Map.of(LIMITS + "max-time", "8s"));
+
+		try (Hold first = leadHeld(one); Hold second = leadHeld(other)) {
+			assertEquals(new LandlordPartyCleanupUseCase.Result(0, 1, 0, 0, 1, 0, true), hurried.run());
+		}
+
+		assertEquals(changed(2, 2, 0, 0), cleanUp.run());
 	}
 
 	/** A page that cannot be read as a whole is gone through lead by lead, so only the lead without an answer is left. */

@@ -14,7 +14,7 @@ class LandlordPartyCleanupServiceTest {
 
     private static LandlordPartyCleanupService keeping(int days) {
         return new LandlordPartyCleanupService(null, null, new NoLockWaits(), null, null, null, null, null, null, null, null, days,
-                2000, Duration.ofSeconds(15));
+                2000, Duration.ofSeconds(30));
     }
 
     /** 0 would erase what somebody typed a moment ago. */

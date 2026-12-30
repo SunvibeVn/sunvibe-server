@@ -409,11 +409,11 @@ of what went wrong.
 cancellations, withdrawals and reads go on. An intake that is on paper stays on paper, and nothing is deleted.
 
 **The nightly clean-up.** At 04:15 in Vietnam the API ends evidence that waits although its source no longer counts (the lead
-was closed, its requirement changed, or there is a newer survey), discards landlord records that nobody uses, and 30 days after
-the end of a record or of evidence erases its name and phone.
+was closed, its requirement changed, there is a newer survey or one is asked for, or a photo of the survey is lost), discards
+landlord records that nobody uses, and 30 days after the end of a record or of evidence erases its name and phone.
 
-- What it erases does not come back, but from a backup of before that night; the next run erases it again. Evidence that it ended
-  and a record that it discarded do not come back either: the paper is recorded once more.
+- What it erases does not come back, but from a backup of before that night: then a later run erases it again, up to 30 days after
+  the restore. Evidence that it ended and a record that it discarded do not come back either: the paper is recorded once more.
 - Turning the paper path or the intake off does not stop it.
 - `PROPERTY_INTAKE_LANDLORD_CLEANUP_CRON=-` and a restart do. The default is back when the variable is gone and the API
   restarted.
