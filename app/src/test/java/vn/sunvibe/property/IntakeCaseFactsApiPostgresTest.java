@@ -264,6 +264,15 @@ class IntakeCaseFactsApiPostgresTest extends CaseAnswerApiTestBase {
 		paper.pairDecided(intakeId(loser.leadId()), intakeId(winner.leadId()));
 		ofRecords("OPEN_WINNER", loser, waits());
 		ofRecords("OPEN_WINNER_OTHER_SIDE", winner, confirmed("DECIDED"));
+		Passed notChecked = ofRecord("Winner Gone Not Checked");
+		waitedBehindOneThatIsGone(ofRecord("Winner Gone"), notChecked.leadId());
+		ofRecords("WINNER_GONE_NOT_CHECKED_SINCE", notChecked, waits());
+		String stoppedRecord = paper.record(recordPhone());
+		Passed killed = ofRecord("Winner Gone Killed", stoppedRecord);
+		waitedBehindOneThatIsGone(ofRecord("Winner Gone Too"), killed.leadId());
+		paper.stopAll(stoppedRecord);
+		paper.active(stoppedRecord);
+		ofRecords("WINNER_GONE_EVIDENCE_KILLED", killed, new Shown("DRAFT", "NONE", null));
 
 		Passed otherPerson = ofRecord("Other Person");
 		answeredOnTheWayTo(home, otherPerson, OTHER);
@@ -452,6 +461,9 @@ class IntakeCaseFactsApiPostgresTest extends CaseAnswerApiTestBase {
 	/** The situations in which "same person" was said of two records and leads the intake to the record its evidence names. */
 	private static final Set<String> BOUND = Set.of("REPLACED_BY_SAME", "MANY_RELEASED", "MANY");
 
+	/** The situation whose landlord stopped everything after the evidence was accepted. */
+	private static final Set<String> STOPPED_LANDLORD = Set.of("WINNER_GONE_EVIDENCE_KILLED");
+
 	/** The situations whose evidence names a landlord with a home. */
 	private static final Set<String> LANDLORD_WITH_A_HOME = Set.of("OWN_HOME", "OWN_COMPLETED_SIDE", "OTHER_PERSON",
 			"OTHER_PERSON_OF_CANCELLED", "REPLACED_BY_SAME", "REPLACED_BY_OTHER", "TIED_TO_OWN_HOME", "TIED_BESIDE_RESULT",
@@ -466,8 +478,8 @@ class IntakeCaseFactsApiPostgresTest extends CaseAnswerApiTestBase {
 		for (Map.Entry<String, Situation> situation : ofRecords.entrySet()) {
 			String leadId = situation.getValue().leadId();
 			int read = accessRows(leadId, "PAPER_CHECK_READ");
-			expected.put(situation.getKey(), List.of(proofInForce(leadId), true, true, true, false,
-					BOUND.contains(situation.getKey()), read + 1));
+			expected.put(situation.getKey(), List.of(proofInForce(leadId), true, true, true,
+					STOPPED_LANDLORD.contains(situation.getKey()), BOUND.contains(situation.getKey()), read + 1));
 
 			JsonNode body = checkContextOk(manager, leadId);
 

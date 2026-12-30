@@ -332,7 +332,7 @@ class PaperCheckContextApiPostgresTest extends LandlordApiTestBase {
 
 	// ==================== a recheck of the contact (spec 4.6, 5.1, 7.2) ====================
 
-	private static final Set<String> OF_THE_CHECK = Set.of("gateReady", "stopped", "earliestContactAfter", "latestStopOnAnyHome",
+	static final Set<String> OF_THE_CHECK = Set.of("gateReady", "stopped", "earliestContactAfter", "latestStopOnAnyHome",
 			"accountWithdrawnAt", "withdrawals", "landlordStoppedBefore", "countingRefusalUsed", "boundByAnswer", "recordedAt",
 			"typedName", "typedPhone", "nameDiffers", "phoneDiffers", "recordInUse", "nameAfterCheck", "leadPhoneUsable",
 			"leadPhoneReason", "returnAfterWithdrawal", "signals", "refusals", "correction");

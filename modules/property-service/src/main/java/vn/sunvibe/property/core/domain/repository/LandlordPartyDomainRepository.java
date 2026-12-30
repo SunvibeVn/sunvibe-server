@@ -30,6 +30,9 @@ public interface LandlordPartyDomainRepository {
 
     Optional<LandlordParty> findById(LandlordPartyId id);
 
+    /** The records of these ids that exist, in one statement; an empty input reads nothing. */
+    List<LandlordParty> findByIds(Collection<LandlordPartyId> ids);
+
     /**
      * What the standing of each of these records is read from, in one statement and in no order; an unknown id is left out, and
      * an empty input reads nothing.

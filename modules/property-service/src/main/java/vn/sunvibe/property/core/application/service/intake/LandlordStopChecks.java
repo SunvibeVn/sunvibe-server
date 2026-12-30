@@ -9,6 +9,7 @@ import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.intake.TargetMode;
 import vn.sunvibe.property.core.domain.model.party.LandlordParty;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
+import vn.sunvibe.property.core.domain.policy.intake.CaseOwnerAnswerPolicy;
 import vn.sunvibe.property.core.domain.policy.intake.CurrentRowPolicy;
 import vn.sunvibe.property.core.domain.policy.intake.UnitStopPolicy;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
@@ -148,9 +149,13 @@ class LandlordStopChecks {
         return laterCheck != null && laterCheck.isAfter(stop);
     }
 
-    /** The assignee has nothing to record while this holds. */
+    /**
+     * The assignee has nothing to record while this holds. Evidence that keeps its intake waiting behind a side that is gone does
+     * not: only a new check lets the intake go on (property-create PL-47).
+     */
     boolean held(IntakeState state, OwnerProof proof) {
-        return standing(state, proof) || keptOnResult(state, proof);
+        return state.cases().stream().noneMatch(CaseOwnerAnswerPolicy::waitsForNewCheck)
+                && (standing(state, proof) || keptOnResult(state, proof));
     }
 
     /**

@@ -2,6 +2,10 @@ package vn.sunvibe.property.core.application.service.intake;
 
 import org.junit.jupiter.api.Test;
 import vn.sunvibe.property.core.application.shared.external.lead.IntakeLead;
+import vn.sunvibe.property.core.domain.model.intake.CaseOutcome;
+import vn.sunvibe.property.core.domain.model.intake.CaseSignal;
+import vn.sunvibe.property.core.domain.model.intake.CaseStatus;
+import vn.sunvibe.property.core.domain.model.intake.DuplicateCase;
 import vn.sunvibe.property.core.domain.model.intake.IntakeSourceRef;
 import vn.sunvibe.property.core.domain.model.intake.IntakeStatus;
 import vn.sunvibe.property.core.domain.model.intake.IntakeTarget;
@@ -16,6 +20,8 @@ import vn.sunvibe.property.core.domain.model.party.CheckMethod;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
 import vn.sunvibe.property.core.domain.model.property.enums.AssetType;
 import vn.sunvibe.property.core.domain.model.property.enums.RentalLayout;
+import vn.sunvibe.property.core.domain.policy.intake.CasePolicy.CaseFacts;
+import vn.sunvibe.property.core.domain.policy.intake.CasePolicy.Side;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
 import vn.sunvibe.property.core.domain.repository.LandlordPartyDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
@@ -159,6 +165,52 @@ class LandlordStopChecksTest {
                 checks.keptOnResult(state, asked), checks.held(state, asked), checks.heldAsShown(state, asked)), line);
     }
 
+    /**
+     * Called at hour 4. Once the first one of a ruled pair is gone, evidence that was accepted no later than the ruling is
+     * recorded again (property-create PL-47); what the assignee is shown stays.
+     */
+    @Test
+    void held_ruledPair_untilTheFirstOneIsGone() {
+        assertHeldBeside("ruled later", false, ruled(null, "01FIRST", at(5)), gone());
+        assertHeldBeside("ruled at the very time of the acceptance", false, ruled(null, "01FIRST", at(4)), gone());
+        assertHeldBeside("ruled before the acceptance", true, ruled(null, "01FIRST", at(3)), gone());
+        assertHeldBeside("the first one is there", true, ruled(null, "01FIRST", at(5)), new Side("01FIRST", true, false, null, null));
+        assertHeldBeside("the first one has a result", true, ruled(null, "01FIRST", at(5)),
+                new Side("01FIRST", true, true, null, HOME));
+        assertHeldBeside("this one goes on", true, ruled(null, "01ROWA", at(5)), gone());
+        assertHeldBeside("ruled to be a home", true, ruled(HOME, null, at(5)), null);
+        assertHeldBeside("not ruled", true, pair(null), gone());
+    }
+
+    private static void assertHeldBeside(String line, boolean held, DuplicateCase row, Side firstOrNull) {
+        OwnerProof mine = called("A", LEAD, 4, null);
+        CaseFacts facts = new CaseFacts(row, new Side("01ROWA", true, false, mine.owner(), null), firstOrNull, null, null,
+                List.of(mine), List.of(), true);
+        IntakeState state = state(row("01ROWA", LEAD, IntakeStatus.CASE_OPEN, null, null, null), null, mine, true, List.of(facts));
+
+        LandlordStopChecks checks = new Stops().checks();
+
+        assertEquals(List.of(held, true, true),
+                List.of(checks.held(state, mine), checks.standing(state, mine), checks.heldAsShown(state, mine)), line);
+    }
+
+    private static Side gone() {
+        return new Side("01FIRST", false, false, null, null);
+    }
+
+    /** The case of the intake of this evidence with a home, or else with the intake that was there first. */
+    private static DuplicateCase pair(String propertyOrNull) {
+        String other = propertyOrNull == null ? "01FIRST" : null;
+        return DuplicateCase.load("01CASE", "01ROWA", propertyOrNull, other, "K:01", "scope", other == null ? null : "scope",
+                other == null ? CaseSignal.ADDRESS : CaseSignal.INTAKE, CaseStatus.OPEN, null, null, null, null, null, 0L, T0);
+    }
+
+    private static DuplicateCase ruled(String propertyOrNull, String proceedingOrNull, Instant ruledAt) {
+        DuplicateCase row = pair(propertyOrNull);
+        row.decide(CaseOutcome.SAME_ASSET, proceedingOrNull, "Checked both files", "01MANAGER", ruledAt);
+        return row;
+    }
+
     /** Recorded at hour 0. Only a withdrawal that staff recorded after that is one of this evidence; no two times are compared as equal. */
     @Test
     void stoppedByAccountOnly_eachLine() {
@@ -261,9 +313,14 @@ class LandlordStopChecksTest {
     }
 
     private static IntakeState state(InventoryIntake rowOrNull, InventoryIntake resultOrNull, OwnerProof proofOrNull, boolean live) {
+        return state(rowOrNull, resultOrNull, proofOrNull, live, List.of());
+    }
+
+    private static IntakeState state(InventoryIntake rowOrNull, InventoryIntake resultOrNull, OwnerProof proofOrNull, boolean live,
+                                     List<CaseFacts> cases) {
         IntakeLead lead = new IntakeLead(LEAD, "OL-1", "INVENTORY_PENDING", "RENT_OUT", 1, null, Set.of(), "Ward", false);
         return new IntakeState(lead, Optional.empty(), List.of(), List.of(), null, rowOrNull, null, null, proofOrNull, live, true,
-                List.of(), List.of(), Optional.empty(), resultOrNull, List.of(), List.of());
+                cases, List.of(), Optional.empty(), resultOrNull, List.of(), List.of());
     }
 
     private static void assertStop(Instant expected, List<InventoryIntake> completedOnHome, List<OwnerProof> named) {

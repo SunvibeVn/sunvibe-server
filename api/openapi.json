@@ -13273,7 +13273,7 @@
                 }
               }
             },
-            "description" : "OWNER_CHECK_NOT_ALLOWED: the caller worked on this lead or its evidence, or the caller is no SALES_MANAGER or ADMIN"
+            "description" : "OWNER_CHECK_NOT_ALLOWED: the caller worked on this lead or its evidence; CASE_NOT_ALLOWED: the lead waits behind another one in a decided case, and the caller worked on that one or its evidence; or the caller is no SALES_MANAGER or ADMIN"
           },
           "404" : {
             "content" : {
@@ -13390,7 +13390,7 @@
                 }
               }
             },
-            "description" : "OWNER_CHECK_NOT_ALLOWED: the caller worked on this lead or its evidence, or the caller is no SALES_MANAGER or ADMIN"
+            "description" : "OWNER_CHECK_NOT_ALLOWED: the caller worked on this lead or its evidence; CASE_NOT_ALLOWED: the lead waits behind another one in a decided case, and the caller worked on that one or its evidence; or the caller is no SALES_MANAGER or ADMIN"
           },
           "404" : {
             "content" : {
@@ -13599,7 +13599,7 @@
                 }
               }
             },
-            "description" : "OWNER_CHECK_NOT_ALLOWED: the caller worked on this lead or its evidence, or has refused here before with a reason that counts; or the caller is no SALES_MANAGER or ADMIN"
+            "description" : "OWNER_CHECK_NOT_ALLOWED: the caller worked on this lead or its evidence, or has refused here before with a reason that counts; CASE_NOT_ALLOWED: the lead waits behind another one in a decided case, and the caller worked on that one or its evidence; or the caller is no SALES_MANAGER or ADMIN"
           },
           "404" : {
             "content" : {

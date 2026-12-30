@@ -111,6 +111,12 @@ public class LandlordPartyRepositoryAdapter implements LandlordPartyDomainReposi
     }
 
     @Override
+    public List<LandlordParty> findByIds(Collection<LandlordPartyId> ids) {
+        return ids.isEmpty() ? List.of() : jpaRepository.findAllById(ids.stream().map(LandlordPartyId::getValue).distinct().toList())
+                .stream().map(this::read).toList();
+    }
+
+    @Override
     public List<LandlordStandingFacts> findStandings(Collection<LandlordPartyId> ids) {
         return ids.isEmpty() ? List.of()
                 : jpaRepository.findStandings(ids.stream().map(LandlordPartyId::getValue).distinct().toList());

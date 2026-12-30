@@ -286,7 +286,7 @@ class CaseOwnerAnswerApiPostgresTest extends CaseAnswerApiTestBase {
 		String caseId = paper.pairDecided(intakeId(lead.leadId()), intakeId(rival.leadId()));
 
 		assertNothingStored(403, "CASE_NOT_ALLOWED", lead.leadId(),
-				() -> cancelPaper(creator, lead.leadId(), cancellation(checkContextOk(creator, lead.leadId()))));
+				() -> cancelPaper(creator, lead.leadId(), cancellation(checkContextOk(manager, lead.leadId()))));
 
 		jdbc.update("update inventory_duplicate_cases set outcome = 'DIFFERENT_ASSET', proceeding_intake_id = null where id = ?", caseId);
 		paperCancelled(creator, lead.leadId());

@@ -575,18 +575,6 @@ class InventoryCaseApiPostgresTest extends IntakeApiTestBase {
 		return new Held(pair.first().passed(), pair.second().passed());
 	}
 
-	private Held heldOfRecords(String text) throws Exception {
-		PaperOwnerFixture paper = paperOwners();
-		String address = unique(text);
-		List<Passed> sides = List.of(house(address), house(address));
-		for (Passed side : sides) {
-			selected(side.leadId(), side.spaceIds());
-			paper.accepted(intakeOf(side.leadId()), paper.record(recordPhone()), Instant.now().minusSeconds(3600));
-		}
-		paper.pairDecided(intakeOf(sides.get(1).leadId()), intakeOf(sides.get(0).leadId()));
-		return new Held(sides.get(0), sides.get(1));
-	}
-
 	/** The account that waits behind a landlord on paper, at one address. */
 	private Held accountBehindPaper(String text) throws Exception {
 		PaperOwnerFixture paper = paperOwners();
@@ -627,24 +615,19 @@ class InventoryCaseApiPostgresTest extends IntakeApiTestBase {
 		assertGoesOn(pair.second().passed());
 	}
 
-	/** Pin (property-create paper-owner): the side that waits goes on by itself once the other side is gone. */
+	/** Pin (property-create paper-owner): the account that waits goes on by itself once the other side is gone. */
 	@Test
 	void heldSide_winnerGone_goesOn() throws Exception {
-		for (Held held : List.of(heldOfAccounts("Winner Gone Accounts"), heldOfRecords("Winner Gone Records"))) {
-			assertEquals("WAITING", caseState(held.waiting().leadId()));
-			assertEquals("CASE_OPEN", status(held.waiting().leadId()));
+		Held withdrawn = heldOfAccounts("Winner Gone Accounts");
+		assertEquals("WAITING", caseState(withdrawn.waiting().leadId()));
+		assertEquals("CASE_OPEN", status(withdrawn.waiting().leadId()));
+		paperOwners().withdraw(proofIdInForce(withdrawn.winner().leadId()), Instant.now());
+		assertGoesOn(withdrawn.waiting());
 
-			paperOwners().withdraw(proofIdInForce(held.winner().leadId()), Instant.now());
-
-			assertGoesOn(held.waiting());
-		}
-		for (Held held : List.of(heldOfAccounts("Winner Closed Accounts"), heldOfRecords("Winner Closed Records"))) {
-			assertEquals("WAITING", caseState(held.waiting().leadId()));
-
-			close(held.winner().leadId());
-
-			assertGoesOn(held.waiting());
-		}
+		Held closed = heldOfAccounts("Winner Closed Accounts");
+		assertEquals("WAITING", caseState(closed.waiting().leadId()));
+		close(closed.winner().leadId());
+		assertGoesOn(closed.waiting());
 	}
 
 	private String proofIdInForce(String leadId) {
