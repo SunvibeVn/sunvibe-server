@@ -1684,9 +1684,11 @@ dumps. `$F` and `$T` are those of the comparison above.
    those acts from what people and the logs still know. A confirmation request to an owner that was used, declined or
    voided since then is open again until its 7 days end: whoever sent it checks it. An outbox row may be delivered a second
    time (its consumers allow that, section 11). What a landlord on paper said about old confirmations since then is gone too,
-   so an earlier yes may hold again, and an account that could stop its home cannot. No log says which leads they are: look
-   at every lead whose latest answer is a yes, the newest first. An independent checker asks what was heard since, and
-   stores a doubt, which needs no call, or a no after a new call:
+   so an earlier yes may hold again, and an account that could stop its home cannot. No log says which leads they are: the
+   query below lists every lead whose latest answer is a yes, the newest first. Its answer is handled as the monthly list of
+   C4: one ADMIN gets it as a file and opens the check of each lead, a lead they had a part in goes to another checker who had
+   none, then the file is deleted, and it goes into no ticket, chat or log. They ask the colleagues who checked in that time.
+   Only where a no or a doubt was heard since do they store it again: a doubt needs no call, a no needs a new one.
 
    ```sql
    SELECT lead_id, recorded_at FROM (
