@@ -19,6 +19,10 @@ import java.time.Instant;
 /**
  * JPA Entity - a landlord's answer about old confirmations as a checker stored it; insert-only (property-create paper-owner
  * spec 4.7). Its id is drawn by the application.
+ *
+ * <p>An {@code AGREED} takes the say from the older confirmations only while that answer holds (AccountConfirmationPolicy).
+ * No column is for a name or a phone, and none says which account had confirmed. {@code basis} is a checker's free text: a
+ * name in it is possible, so it counts as personal data and is never logged. {@code recordedByUserId} is a member of staff.
  */
 @Entity
 @Table(name = "inventory_old_confirmation_answers")
