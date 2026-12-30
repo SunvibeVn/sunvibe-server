@@ -29,6 +29,7 @@ import vn.sunvibe.listing.core.domain.model.listing.TakedownReasonGroup;
 import vn.sunvibe.listing.core.domain.model.listing.TakedownRecord;
 import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
+import vn.sunvibe.listing.core.testsupport.OneInstant;
 import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
 
@@ -373,6 +374,19 @@ class ListingTakedownQueryServiceTest {
                 () -> assertEquals(1, listings.calls().stream().filter(call -> call.startsWith("findTakedowns")).count()),
                 () -> assertEquals(NAME, view.earlier().getFirst().takedowns().getFirst().takenDownByNameOrNull()),
                 () -> assertEquals(null, view.otherUnits().getFirst().takedowns().getFirst().takenDownByNameOrNull()));
+    }
+
+    /** brokerage-agreement E05-S12 spec S12-D10: each of the two reads asks E05 at its start. */
+    @Test
+    void rightsPort_oneRequest_oneInstant() {
+        takedown("T1", listing(1, UNIT, ListingState.ARCHIVED), 1, MANAGER, false);
+        String self = listing(2, UNIT, ListingState.UNPUBLISHED);
+        units.place(UNIT, "P100", PROPERTY);
+
+        assertAll(
+                () -> OneInstant.assertOwn("marks", rights, () -> service().marks(self, SALE_VIEWER)),
+                () -> OneInstant.assertOwn("earlierListings", rights,
+                        () -> service().earlierListings(self, REVIEWER_VIEWER)));
     }
 
     /** E06S9-D2 (BR-7): a SALE, and a viewer without a role, are refused before any read. */

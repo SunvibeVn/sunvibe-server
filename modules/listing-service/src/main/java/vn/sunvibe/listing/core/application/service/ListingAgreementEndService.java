@@ -57,7 +57,7 @@ public class ListingAgreementEndService implements ListingAgreementEndUseCase {
         if (rows.isEmpty()) {
             return 0;
         }
-        Map<String, AgreementStandingFacts> standings = standingsOf(rows);
+        Map<String, AgreementStandingFacts> standings = standingsOf(rows, now);
         int archived = 0;
         Function<String, Optional<AgreementStandingFacts>> standingOf = agreementId -> Optional.ofNullable(
                 standings.get(agreementId));
@@ -72,7 +72,7 @@ public class ListingAgreementEndService implements ListingAgreementEndUseCase {
     /** E06S9-D9: one page read on the unarchived index and one standings read, none for an empty page. */
     @Override
     @Transactional(readOnly = true)
-    public EndedListingsPage endedAfter(String afterIdOrNull, int limit) {
+    public EndedListingsPage endedAfter(String afterIdOrNull, int limit, Instant now) {
         if (limit < 1 || limit > AdvertisingRightPort.MAX_PAIRS) {
             throw new IllegalArgumentException("a page holds 1 to " + AdvertisingRightPort.MAX_PAIRS + " listings");
         }
@@ -80,7 +80,7 @@ public class ListingAgreementEndService implements ListingAgreementEndUseCase {
         if (rows.isEmpty()) {
             return new EndedListingsPage(List.of(), null, false);
         }
-        Map<String, AgreementStandingFacts> standings = standingsOf(rows);
+        Map<String, AgreementStandingFacts> standings = standingsOf(rows, now);
         List<String> endedIds = rows.stream()
                 .filter(row -> ended(Optional.ofNullable(standings.get(row.agreementId()))))
                 .map(ListingRow::listingId)
@@ -91,7 +91,7 @@ public class ListingAgreementEndService implements ListingAgreementEndUseCase {
     @Override
     @Transactional
     public boolean archiveIfEnded(String listingId, Instant now) {
-        return archive(listingId, now, agreementId -> rights.standings(List.of(agreementId)).stream()
+        return archive(listingId, now, agreementId -> rights.standings(List.of(agreementId), now).stream()
                 .filter(standing -> agreementId.equals(standing.agreementId()))
                 .findFirst());
     }
@@ -143,9 +143,9 @@ public class ListingAgreementEndService implements ListingAgreementEndUseCase {
     }
 
     /** E05's standings of the rows' agreements in one read, by agreement id. */
-    private Map<String, AgreementStandingFacts> standingsOf(List<ListingRow> rows) {
+    private Map<String, AgreementStandingFacts> standingsOf(List<ListingRow> rows, Instant now) {
         Map<String, AgreementStandingFacts> standings = new HashMap<>();
-        rights.standings(rows.stream().map(ListingRow::agreementId).distinct().toList())
+        rights.standings(rows.stream().map(ListingRow::agreementId).distinct().toList(), now)
                 .forEach(standing -> standings.putIfAbsent(standing.agreementId(), standing));
         return standings;
     }

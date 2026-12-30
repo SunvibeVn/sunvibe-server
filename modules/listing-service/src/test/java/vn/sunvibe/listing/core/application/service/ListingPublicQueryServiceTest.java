@@ -192,7 +192,7 @@ class ListingPublicQueryServiceTest {
         IllegalArgumentException down = new IllegalArgumentException("E05 down");
         StubAdvertisingRightPort failing = new StubAdvertisingRightPort() {
             @Override
-            public UnitDisplayFacts displayFacts(Collection<UnitAgreementPair> pairs) {
+            public UnitDisplayFacts displayFacts(Collection<UnitAgreementPair> pairs, Instant now) {
                 throw down;
             }
         };

@@ -1,6 +1,7 @@
 package vn.sunvibe.brokerage.core.application.service;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import vn.sunvibe.brokerage.core.application.shared.external.property.IntakeBasisFacts;
 import vn.sunvibe.brokerage.core.application.shared.external.property.OwnerIdentityFacts;
 import vn.sunvibe.brokerage.core.application.shared.external.property.PropertyOwnerFacts;
@@ -38,6 +39,7 @@ import vn.sunvibe.shared.time.AppClock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
@@ -66,6 +68,10 @@ class AdvertisingRightServiceTest {
             2_000_000L, null), 7, FeeFormula.of(FeeFormulaType.NOT_CHARGED, null, null, null),
             new EarlyLeaseEndRefund(EarlyLeaseEndType.NO_REFUND, null, null), 90);
 
+    /** The end date of every fixture, 150 days from today, runs to this midnight in Vietnam. */
+    private final Instant midnightAfterTheEndDate = period().endDate().plusDays(1)
+            .atStartOfDay(ZoneId.of("Asia/Ho_Chi_Minh")).toInstant();
+    private final Instant lastOfTheEndDate = midnightAfterTheEndDate.minus(1, ChronoUnit.MICROS);
     private final InMemoryAgreementRepository agreements = new InMemoryAgreementRepository();
     private final InMemoryUnitBasisPort unitBases = new InMemoryUnitBasisPort();
     private final InMemoryOwnerEligibilityPort eligibility = new InMemoryOwnerEligibilityPort().eligible(OWNER);
@@ -80,7 +86,7 @@ class AdvertisingRightServiceTest {
             pairs.add(new AdvertisingPair("U" + index, String.format("01JAGREEMENTX%013d", index)));
         }
 
-        assertThrows(IllegalArgumentException.class, () -> service.answers(pairs));
+        assertThrows(IllegalArgumentException.class, () -> service.answers(pairs, now()));
 
         assertEquals(List.of(), agreements.calls());
         assertEquals(List.of(), unitBases.calls());
@@ -103,7 +109,7 @@ class AdvertisingRightServiceTest {
         }
         assertEquals(300, pairs.size());
 
-        List<AdvertisingRightView> answers = service.answers(pairs);
+        List<AdvertisingRightView> answers = service.answers(pairs, now());
 
         assertEquals(1, answers.size());
         assertTrue(answers.getFirst().allowed());
@@ -117,7 +123,7 @@ class AdvertisingRightServiceTest {
         storeDrafting(A2, "U2");
 
         List<AdvertisingRightView> answers = service.answers(List.of(new AdvertisingPair("U1", A1),
-                new AdvertisingPair("U2", A2), new AdvertisingPair("U2", A1), new AdvertisingPair("U1", A3)));
+                new AdvertisingPair("U2", A2), new AdvertisingPair("U2", A1), new AdvertisingPair("U1", A3)), now());
 
         assertEquals(List.of(A1, A2), answers.stream().map(AdvertisingRightView::agreementId).toList());
         assertEquals(List.of("U1", "U2"), answers.stream().map(AdvertisingRightView::unitId).toList());
@@ -131,7 +137,7 @@ class AdvertisingRightServiceTest {
     void answers_notInEffect_noPortCall() {
         storeDrafting(A2, "U2");
 
-        AdvertisingRightView answer = service.answers(List.of(new AdvertisingPair("U2", A2))).getFirst();
+        AdvertisingRightView answer = service.answers(List.of(new AdvertisingPair("U2", A2)), now()).getFirst();
 
         assertEquals(List.of("NOT_IN_EFFECT"), answer.reasonGroups());
         assertFalse(answer.allowed());
@@ -150,10 +156,11 @@ class AdvertisingRightServiceTest {
         storeDrafting(A2, "U2");
         List<AdvertisingPair> pairs = List.of(new AdvertisingPair("U1", A1), new AdvertisingPair("U2", A2),
                 new AdvertisingPair("U1", A1), new AdvertisingPair("U9", A3));
-        List<AdvertisingRightView> readHere = service.answers(pairs);
+        List<AdvertisingRightView> readHere = service.answers(pairs, now());
         int before = unitBases.calls().size();
 
-        List<AdvertisingRightView> given = service.answers(pairs, List.of(usable("U1", "P1"), usable("U2", "P2")));
+        List<AdvertisingRightView> given = service.answers(pairs, List.of(usable("U1", "P1"), usable("U2", "P2")),
+                now());
 
         assertEquals(List.of(true, false), given.stream().map(AdvertisingRightView::allowed).toList());
         assertEquals(readHere, given);
@@ -172,7 +179,7 @@ class AdvertisingRightServiceTest {
                 new IntakeBasisFacts.Holding(new OwnerIdentityFacts("USER", "ANOTHER"), "OWNER", "UNVERIFIED"))));
 
         AdvertisingRightView answer = service.answers(List.of(new AdvertisingPair("U1", A1)),
-                List.of(usable("U1", "P1"))).getFirst();
+                List.of(usable("U1", "P1")), now()).getFirst();
 
         assertFalse(answer.allowed());
         assertEquals(List.of("OWNER"), answer.reasonGroups());
@@ -184,7 +191,7 @@ class AdvertisingRightServiceTest {
         storeInEffect(A1, "U1");
 
         AdvertisingRightView answer = service.answers(List.of(new AdvertisingPair("U1", A1)),
-                List.of(usable("U2", "P1"))).getFirst();
+                List.of(usable("U2", "P1")), now()).getFirst();
 
         assertFalse(answer.allowed());
         assertEquals(List.of(), unitBases.calls());
@@ -198,7 +205,7 @@ class AdvertisingRightServiceTest {
             pairs.add(new AdvertisingPair("U" + index, String.format("01JAGREEMENTX%013d", index)));
         }
 
-        assertThrows(IllegalArgumentException.class, () -> service.answers(pairs, List.of()));
+        assertThrows(IllegalArgumentException.class, () -> service.answers(pairs, List.of(), now()));
 
         assertEquals(List.of(), agreements.calls());
     }
@@ -213,7 +220,8 @@ class AdvertisingRightServiceTest {
         storeInEffect(A1, "U1");
         unitBases.failWith(new IllegalStateException("read 1 failed"));
 
-        assertThrows(IllegalStateException.class, () -> service.answers(List.of(new AdvertisingPair("U1", A1))));
+        assertThrows(IllegalStateException.class, () -> service.answers(List.of(new AdvertisingPair("U1", A1)),
+                now()));
     }
 
     /** AN-6 (brokerage-agreement BR-12): the read of auth fails; the units are given, so no other read is left to fail. */
@@ -223,7 +231,7 @@ class AdvertisingRightServiceTest {
         eligibility.failWith(new IllegalStateException("read 4 failed"));
 
         IllegalStateException failed = assertThrows(IllegalStateException.class, () -> service.answers(
-                List.of(new AdvertisingPair("U1", A1)), List.of(usable("U1", "P1"))));
+                List.of(new AdvertisingPair("U1", A1)), List.of(usable("U1", "P1")), now()));
 
         assertEquals("read 4 failed", failed.getMessage());
     }
@@ -235,7 +243,7 @@ class AdvertisingRightServiceTest {
         unitBases.failWith(new IllegalStateException("read 1b failed"));
 
         IllegalStateException failed = assertThrows(IllegalStateException.class, () -> service.answers(
-                List.of(new AdvertisingPair("U1", A1)), List.of(usable("U1", "P1"))));
+                List.of(new AdvertisingPair("U1", A1)), List.of(usable("U1", "P1")), now()));
 
         assertEquals("read 1b failed", failed.getMessage());
         assertEquals(List.of("ownersOf [P1]"), unitBases.calls());
@@ -246,12 +254,12 @@ class AdvertisingRightServiceTest {
     void answers_recordHome_noAccountRead() {
         storeInEffect(A1, "U1", "P1", OwnerRef.party("R"), RECORD);
 
-        assertTrue(service.answers(List.of(new AdvertisingPair("U1", A1))).getFirst().allowed());
+        assertTrue(service.answers(List.of(new AdvertisingPair("U1", A1)), now()).getFirst().allowed());
         assertEquals(List.of(), eligibility.calls(), "one record's home");
 
         storeInEffect(A2, "U2", "P2", OwnerRef.user(OWNER), LANDLORD);
         assertEquals(List.of(true, true), service.answers(List.of(new AdvertisingPair("U1", A1),
-                new AdvertisingPair("U2", A2))).stream().map(AdvertisingRightView::allowed).toList());
+                new AdvertisingPair("U2", A2)), now()).stream().map(AdvertisingRightView::allowed).toList());
         assertEquals(List.of("nonStaffAccounts [O]"), eligibility.calls(), "a record's home and an account's");
     }
 
@@ -260,7 +268,7 @@ class AdvertisingRightServiceTest {
     void answers_unknownOwnerType_refusedNoAccountRead() {
         storeInEffect(A1, "U1", "P1", OwnerRef.user(OWNER), new OwnerIdentityFacts("COMPANY", OWNER));
 
-        AdvertisingRightView answer = service.answers(List.of(new AdvertisingPair("U1", A1))).getFirst();
+        AdvertisingRightView answer = service.answers(List.of(new AdvertisingPair("U1", A1)), now()).getFirst();
 
         assertEquals(List.of(), eligibility.calls());
         assertFalse(answer.allowed());
@@ -290,7 +298,8 @@ class AdvertisingRightServiceTest {
                 AgreementStatus.EXPIRED, "S", now(), now(), 0L, List.of(AgreementVersion.load("V3", 1,
                         VersionStatus.EFFECTIVE, period(), "L9", "I1", "S", now(), now()))));
 
-        List<AgreementStandingView> standings = service.standings(List.of(A1, A2, A3, "01JUNKNOWN0000000000000000"));
+        List<AgreementStandingView> standings = service.standings(List.of(A1, A2, A3, "01JUNKNOWN0000000000000000"),
+                now());
 
         assertEquals(List.of(new AgreementStandingView(A1, "U1", "LONG_TERM_RENT", false, "S"),
                 new AgreementStandingView(A2, "U2", "LONG_TERM_RENT", false, "S"),
@@ -298,7 +307,7 @@ class AdvertisingRightServiceTest {
         assertEquals(List.of("assigneesOf [L1, L9]"), assignees.calls());
 
         assignees.lead(LEAD, "S2");
-        assertEquals("S2", service.standings(List.of(A1)).getFirst().basisLeadAssigneeIdOrNull());
+        assertEquals("S2", service.standings(List.of(A1), now()).getFirst().basisLeadAssigneeIdOrNull());
     }
 
     /** LK-2 (unit part), S6-D11: with no transaction the locking read throws its own exception before any read. */
@@ -307,11 +316,58 @@ class AdvertisingRightServiceTest {
         storeInEffect(A1, "U1");
 
         IllegalStateException refused = assertThrows(IllegalStateException.class,
-                () -> service.answerUnderShareLock(new AdvertisingPair("U1", A1)));
+                () -> service.answerUnderShareLock(new AdvertisingPair("U1", A1), now()));
 
         assertEquals("the locking read of an agreement needs a read-write transaction", refused.getMessage());
         assertEquals(List.of(), agreements.calls());
         assertEquals(List.of(), unitBases.calls());
+    }
+
+    /**
+     * IN-1 (E05-S12 spec S12-D10; brokerage-agreement BR-6, BR-12, BR-13): both forms of the set answer judge the instant
+     * given, not a clock: at the last microsecond of the end date, 150 days from today, the right is on; at midnight it is
+     * off and the agreement ended.
+     */
+    @Test
+    void answers_instantGiven_judgedAtIt() {
+        storeInEffect(A1, "U1");
+        List<AdvertisingPair> pairs = List.of(new AdvertisingPair("U1", A1));
+        List<UnitBasisFacts> units = List.of(usable("U1", "P1"));
+
+        assertAnswer(true, service.answers(pairs, lastOfTheEndDate).getFirst());
+        assertAnswer(false, service.answers(pairs, midnightAfterTheEndDate).getFirst());
+        assertAnswer(true, service.answers(pairs, units, lastOfTheEndDate).getFirst());
+        assertAnswer(false, service.answers(pairs, units, midnightAfterTheEndDate).getFirst());
+    }
+
+    /** IN-1 (E05-S12 spec S12-D10; brokerage-agreement BR-6): the standing ended at midnight, not a microsecond earlier. */
+    @Test
+    void standings_instantGiven_judgedAtIt() {
+        storeInEffect(A1, "U1");
+
+        assertFalse(service.standings(List.of(A1), lastOfTheEndDate).getFirst().ended());
+        assertTrue(service.standings(List.of(A1), midnightAfterTheEndDate).getFirst().ended());
+    }
+
+    /** IN-1 (E05-S12 spec S12-D10): the locking read too, in what stands for its caller's read-write transaction. */
+    @Test
+    void answerUnderShareLock_instantGiven_judgedAtIt() {
+        storeInEffect(A1, "U1");
+        AdvertisingPair pair = new AdvertisingPair("U1", A1);
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        try {
+            assertAnswer(true, service.answerUnderShareLock(pair, lastOfTheEndDate).orElseThrow());
+            assertAnswer(false, service.answerUnderShareLock(pair, midnightAfterTheEndDate).orElseThrow());
+        } finally {
+            TransactionSynchronizationManager.setActualTransactionActive(false);
+        }
+    }
+
+    /** On and not ended, or off because it ended. */
+    private static void assertAnswer(boolean inEffect, AdvertisingRightView answer) {
+        assertEquals(inEffect ? List.of() : List.of("ENDED"), answer.reasonGroups());
+        assertEquals(inEffect, answer.allowed());
+        assertEquals(!inEffect, answer.ended());
     }
 
     /** Stores an ACTIVE agreement on the unit with its version 1 in effect now, its facts holding in the ports. */

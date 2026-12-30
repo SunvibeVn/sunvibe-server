@@ -250,7 +250,7 @@ class AgreementStopDetailServiceTest {
 
     private AgreementStandingView standing() {
         return new AdvertisingRightService(agreements, assembler, new InMemoryBasisLeadAssigneePort().lead(LEAD, SALE))
-                .standings(List.of(AGREEMENT)).getFirst();
+                .standings(List.of(AGREEMENT), Instant.now()).getFirst();
     }
 
     // ==================== fixtures ====================

@@ -71,7 +71,7 @@ public class ListingListQueryService implements ListingListQueryUseCase {
         long started = System.nanoTime();
         boolean limited = !ListingAccessPolicy.mayReadReviews(viewer.expandedAuthorities());
         if (limited && query.cursorOrNull() != null) {
-            checkCursor(query.cursorOrNull(), viewer);
+            checkCursor(query.cursorOrNull(), viewer, now);
         }
         ListingListCriteria criteria = criteriaOf(query, now);
         Predicate<ListingListView.Item> matches = predicateOf(query);
@@ -156,9 +156,9 @@ public class ListingListQueryService implements ListingListQueryUseCase {
      * D4: a limited caller's cursor names a listing they may read now, by its row and the standing of its agreement;
      * an unknown id, another Sale's listing and one whose standing E05 no longer returns are refused alike.
      */
-    private void checkCursor(String cursor, ListingViewer viewer) {
+    private void checkCursor(String cursor, ListingViewer viewer, Instant now) {
         ListingRow row = listings.findRow(cursor).orElseThrow(ListingCursorException::new);
-        AgreementStandingFacts standing = items.standingsOf(List.of(row.agreementId())).get(row.agreementId());
+        AgreementStandingFacts standing = items.standingsOf(List.of(row.agreementId()), now).get(row.agreementId());
         if (standing == null || !ListingAccessPolicy.mayReadListing(viewer.expandedAuthorities(), viewer.userId(),
                 standing.basisLeadAssigneeIdOrNull())) {
             throw new ListingCursorException();
@@ -177,7 +177,7 @@ public class ListingListQueryService implements ListingListQueryUseCase {
         }
         Set<String> agreementIds = new LinkedHashSet<>();
         candidates.forEach(candidate -> agreementIds.add(candidate.row().agreementId()));
-        Map<String, AgreementStandingFacts> standings = items.standingsOf(List.copyOf(agreementIds));
+        Map<String, AgreementStandingFacts> standings = items.standingsOf(List.copyOf(agreementIds), now);
         return items.itemsOf(candidates, standings, viewer, now);
     }
 }

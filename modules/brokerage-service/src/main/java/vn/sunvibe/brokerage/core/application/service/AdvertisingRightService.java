@@ -16,7 +16,6 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.BrokerageAgreement;
 import vn.sunvibe.brokerage.core.domain.model.agreement.TransactionType;
 import vn.sunvibe.brokerage.core.domain.policy.advertising.AdvertisingRightPolicy;
 import vn.sunvibe.brokerage.core.domain.repository.AgreementDomainRepository;
-import vn.sunvibe.shared.time.AppClock;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -33,7 +32,8 @@ import java.util.function.BiFunction;
  * run read-only, joining the caller's transaction or in one of their own, at a fixed number of statements: the
  * agreements with their versions, fee and tier rows (three statements), then the reads of the assembler or the
  * assignees' port, each once per call. Nothing is written, and no access row: the caller decided first that it may
- * read what it asks (ADR-012 decision 2).
+ * read what it asks (ADR-012 decision 2). It reads no clock: every answer is judged at the instant the caller gives,
+ * cut to the microsecond (E05-S12 spec S12-D10).
  */
 @Service
 @Transactional(readOnly = true)
@@ -45,13 +45,14 @@ public class AdvertisingRightService implements AdvertisingRightUseCase {
     private final BasisLeadAssigneePort assignees;
 
     @Override
-    public List<AdvertisingRightView> answers(Collection<AdvertisingPair> pairs) {
-        return answer(distinct(pairs), assembler::answers);
+    public List<AdvertisingRightView> answers(Collection<AdvertisingPair> pairs, Instant now) {
+        return answer(distinct(pairs), now, assembler::answers);
     }
 
     @Override
-    public List<AdvertisingRightView> answers(Collection<AdvertisingPair> pairs, List<UnitBasisFacts> units) {
-        return answer(distinct(pairs), (effective, now) -> assembler.answers(effective, units, now));
+    public List<AdvertisingRightView> answers(Collection<AdvertisingPair> pairs, List<UnitBasisFacts> units,
+                                              Instant now) {
+        return answer(distinct(pairs), now, (effective, at) -> assembler.answers(effective, units, at));
     }
 
     @Override
@@ -69,7 +70,7 @@ public class AdvertisingRightService implements AdvertisingRightUseCase {
     }
 
     @Override
-    public List<AgreementStandingView> standings(Collection<String> agreementIds) {
+    public List<AgreementStandingView> standings(Collection<String> agreementIds, Instant now) {
         List<String> distinct = agreementIds.stream().filter(Objects::nonNull).distinct().toList();
         requireAtMostMax(distinct.size());
         if (distinct.isEmpty()) {
@@ -84,11 +85,11 @@ public class AdvertisingRightService implements AdvertisingRightUseCase {
         Map<String, String> assigneeByLead = new HashMap<>();
         assignees.assigneesOf(inOrder.stream().map(BrokerageAgreement::getBasisLeadId).distinct().toList())
                 .forEach(lead -> assigneeByLead.put(lead.leadId(), lead.assignedUserIdOrNull()));
-        Instant now = AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
+        Instant at = now.truncatedTo(ChronoUnit.MICROS);
         return inOrder.stream()
                 .map(agreement -> new AgreementStandingView(agreement.getId(), agreement.getUnitId(),
                         agreement.getTransactionType().name(),
-                        AdvertisingRightPolicy.ended(agreement.effectiveAt(now), now),
+                        AdvertisingRightPolicy.ended(agreement.effectiveAt(at), at),
                         assigneeByLead.get(agreement.getBasisLeadId())))
                 .toList();
     }
@@ -100,7 +101,7 @@ public class AdvertisingRightService implements AdvertisingRightUseCase {
      */
     @Override
     @Transactional(propagation = Propagation.SUPPORTS)
-    public Optional<AdvertisingRightView> answerUnderShareLock(AdvertisingPair pair) {
+    public Optional<AdvertisingRightView> answerUnderShareLock(AdvertisingPair pair, Instant now) {
         if (!TransactionSynchronizationManager.isActualTransactionActive()
                 || TransactionSynchronizationManager.isCurrentTransactionReadOnly()) {
             throw new IllegalStateException("the locking read of an agreement needs a read-write transaction");
@@ -110,7 +111,7 @@ public class AdvertisingRightService implements AdvertisingRightUseCase {
             return Optional.empty();
         }
         // read after the lock, in the same transaction: a stop or activation that commits first is what it sees
-        return answer(List.of(pair), assembler::answers).stream().findFirst();
+        return answer(List.of(pair), now, assembler::answers).stream().findFirst();
     }
 
     /** The pairs without nulls and repeats, at most {@link #MAX_PAIRS}. */
@@ -126,24 +127,24 @@ public class AdvertisingRightService implements AdvertisingRightUseCase {
      * The answers of distinct, non-null pairs, in their order: a pair whose agreement is unknown or rests on another
      * unit is left out (fail closed).
      */
-    private List<AdvertisingRightView> answer(List<AdvertisingPair> pairs, BiFunction<List<BrokerageAgreement>, Instant,
-            List<AdvertisingRightView>> composed) {
+    private List<AdvertisingRightView> answer(List<AdvertisingPair> pairs, Instant now,
+            BiFunction<List<BrokerageAgreement>, Instant, List<AdvertisingRightView>> composed) {
         if (pairs.isEmpty()) {
             return List.of();
         }
         Map<String, BrokerageAgreement> found = new HashMap<>();
         agreements.findAllById(pairs.stream().map(AdvertisingPair::agreementId).distinct().toList())
                 .forEach(agreement -> found.put(agreement.getId(), agreement));
-        Instant now = AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
+        Instant at = now.truncatedTo(ChronoUnit.MICROS);
         List<BrokerageAgreement> matched = pairs.stream()
                 .map(pair -> {
                     BrokerageAgreement agreement = found.get(pair.agreementId());
                     return agreement != null && agreement.getUnitId().equals(pair.unitId()) ? agreement : null;
                 })
                 .filter(Objects::nonNull)
-                .map(agreement -> agreement.effectiveAt(now))
+                .map(agreement -> agreement.effectiveAt(at))
                 .toList();
-        return matched.isEmpty() ? List.of() : composed.apply(matched, now);
+        return matched.isEmpty() ? List.of() : composed.apply(matched, at);
     }
 
     private static void requireAtMostMax(int count) {

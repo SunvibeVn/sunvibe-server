@@ -24,7 +24,10 @@ import vn.sunvibe.listing.core.domain.repository.EarlierListing;
 import vn.sunvibe.listing.core.domain.repository.ListingDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.ListingRow;
 import vn.sunvibe.listing.core.domain.repository.TakedownEntry;
+import vn.sunvibe.shared.time.AppClock;
 
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -76,11 +79,12 @@ public class ListingTakedownQueryService implements ListingTakedownQueryUseCase 
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public TakedownMarksView marks(String listingId, ListingViewer viewer) {
+        Instant now = AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
         if (listingId == null || !ID.matcher(listingId).matches()) {
             throw new ListingNotFoundException();
         }
         ListingRow row = listings.findRow(listingId).orElseThrow(ListingNotFoundException::new);
-        String assignee = rights.standings(List.of(row.agreementId())).stream()
+        String assignee = rights.standings(List.of(row.agreementId()), now).stream()
                 .filter(found -> row.agreementId().equals(found.agreementId()))
                 .findFirst()
                 .map(AgreementStandingFacts::basisLeadAssigneeIdOrNull)
@@ -106,6 +110,7 @@ public class ListingTakedownQueryService implements ListingTakedownQueryUseCase 
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public EarlierListingsView earlierListings(String listingId, ListingViewer viewer) {
+        Instant now = AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
         // listing-publish BR-7 (E06S9-D2): reviewers and managers only, refused before any statement
         if (!ListingAccessPolicy.mayReadReviews(viewer.expandedAuthorities())) {
             throw new AccessDeniedException("The earlier listings are for reviewers and managers.");
@@ -126,7 +131,7 @@ public class ListingTakedownQueryService implements ListingTakedownQueryUseCase 
             return new EarlierListingsView(List.of(), false, List.of(), others.more());
         }
         Map<String, AgreementStandingFacts> standings = new HashMap<>();
-        rights.standings(shown.stream().map(ListingRow::agreementId).distinct().toList())
+        rights.standings(shown.stream().map(ListingRow::agreementId).distinct().toList(), now)
                 .forEach(standing -> standings.putIfAbsent(standing.agreementId(), standing));
         Map<String, List<TakedownEntry>> takedowns = listings.findTakedowns(
                 shown.stream().map(ListingRow::listingId).toList(), TAKEDOWNS_SHOWN + 1);

@@ -212,7 +212,7 @@ class AdvertisingRightSetReadPostgresTest extends IntakeApiTestBase {
 		List<AdvertisingRightView> answers = rights.answers(List.of(new AdvertisingPair(allowed.unitId(),
 						allowed.agreementId()), new AdvertisingPair(drafting.unitId(), drafting.agreementId()),
 				new AdvertisingPair(drafting.unitId(), allowed.agreementId()), new AdvertisingPair(allowed.unitId(),
-						UNKNOWN)));
+						UNKNOWN)), Instant.now());
 
 		assertEquals(List.of(allowed.agreementId(), drafting.agreementId()),
 				answers.stream().map(AdvertisingRightView::agreementId).toList());
@@ -241,8 +241,8 @@ class AdvertisingRightSetReadPostgresTest extends IntakeApiTestBase {
 		List<AdvertisingRightView> one = new ArrayList<>();
 		List<AdvertisingRightView> all = new ArrayList<>();
 
-		long forOne = counter.count(() -> one.addAll(rights.answers(pairs.subList(0, 1))));
-		long forAll = counter.count(() -> all.addAll(rights.answers(pairs)));
+		long forOne = counter.count(() -> one.addAll(rights.answers(pairs.subList(0, 1), Instant.now())));
+		long forAll = counter.count(() -> all.addAll(rights.answers(pairs, Instant.now())));
 
 		assertEquals(1, one.size());
 		assertEquals(250, all.size());
@@ -265,10 +265,10 @@ class AdvertisingRightSetReadPostgresTest extends IntakeApiTestBase {
 		List<AdvertisingRightView> before = new ArrayList<>();
 		List<AdvertisingRightView> after = new ArrayList<>();
 
-		long statementsBefore = counter.count(() -> before.addAll(rights.answers(pairs)));
+		long statementsBefore = counter.count(() -> before.addAll(rights.answers(pairs, Instant.now())));
 		jdbc.update("update brokerage_agreements set interior_photos_withdrawn_on = ? where id = ?",
 				Date.valueOf(today()), withdrawn.agreementId());
-		long statementsAfter = counter.count(() -> after.addAll(rights.answers(pairs)));
+		long statementsAfter = counter.count(() -> after.addAll(rights.answers(pairs, Instant.now())));
 
 		assertTrue(before.stream().allMatch(view -> view.allowed() && view.interiorPhotos()), before.toString());
 		assertTrue(after.stream().allMatch(AdvertisingRightView::allowed), after.toString());
@@ -284,7 +284,8 @@ class AdvertisingRightSetReadPostgresTest extends IntakeApiTestBase {
 			pairs.add(new AdvertisingPair(ids.generateId(), ids.generateId()));
 		}
 
-		long statements = counter.count(() -> assertThrows(IllegalArgumentException.class, () -> rights.answers(pairs)));
+		long statements = counter.count(() -> assertThrows(IllegalArgumentException.class,
+				() -> rights.answers(pairs, Instant.now())));
 
 		assertEquals(0, statements);
 	}
@@ -299,8 +300,8 @@ class AdvertisingRightSetReadPostgresTest extends IntakeApiTestBase {
 		int accessRows = count("select count(*) from brokerage_agreement_access_logs where agreement_id = ?",
 				chain.agreementId());
 
-		List<AdvertisingRightView> readOnly = inTransaction(true, () -> rights.answers(List.of(pair)));
-		List<AdvertisingRightView> none = rights.answers(List.of(pair));
+		List<AdvertisingRightView> readOnly = inTransaction(true, () -> rights.answers(List.of(pair), Instant.now()));
+		List<AdvertisingRightView> none = rights.answers(List.of(pair), Instant.now());
 
 		assertTrue(readOnly.getFirst().allowed());
 		assertEquals(readOnly, none);
@@ -352,8 +353,8 @@ class AdvertisingRightSetReadPostgresTest extends IntakeApiTestBase {
 		jdbc.update("update brokerage_agreements set status = 'ACTIVE', version = version + 1 where id = ?",
 				chain.agreementId());
 
-		AdvertisingRightView answer = rights.answers(List.of(new AdvertisingPair(chain.unitId(), chain.agreementId())))
-				.getFirst();
+		AdvertisingRightView answer = rights.answers(List.of(new AdvertisingPair(chain.unitId(), chain.agreementId())),
+				Instant.now()).getFirst();
 
 		assertFalse(rerun.isEmpty(), refused.rawBody());
 		assertEquals(rerun, answer.reasonGroups(), refused.rawBody());
@@ -387,22 +388,22 @@ class AdvertisingRightSetReadPostgresTest extends IntakeApiTestBase {
 		Chain second = drafted();
 
 		List<AgreementStandingView> standings = rights.standings(List.of(first.agreementId(), second.agreementId(),
-				UNKNOWN));
+				UNKNOWN), Instant.now());
 
 		assertEquals(List.of(new AgreementStandingView(first.agreementId(), first.unitId(), "LONG_TERM_RENT", false,
 						sale.userId()),
 				new AgreementStandingView(second.agreementId(), second.unitId(), "LONG_TERM_RENT", false, sale.userId())),
 				standings);
 		fixture.checklists().reassign(leader, first.leadId(), otherSale);
-		assertEquals(otherSale.userId(), rights.standings(List.of(first.agreementId())).getFirst()
-				.basisLeadAssigneeIdOrNull());
+		assertEquals(otherSale.userId(), rights.standings(List.of(first.agreementId()), Instant.now())
+				.getFirst().basisLeadAssigneeIdOrNull());
 
 		List<String> ended = new ArrayList<>();
 		for (String status : List.of("EXPIRED", "TERMINATED", "CANCELLED")) {
 			ended.add(inEffectFixture(status, today().minusDays(30), today().plusDays(150)));
 		}
 		ended.add(inEffectFixture("ACTIVE", today().minusDays(60), today().minusDays(2)));
-		List<AgreementStandingView> endedViews = rights.standings(ended);
+		List<AgreementStandingView> endedViews = rights.standings(ended, Instant.now());
 		assertEquals(4, endedViews.size());
 		assertTrue(endedViews.stream().allMatch(AgreementStandingView::ended), endedViews.toString());
 		assertEquals(List.of("agreementId", "basisLeadAssigneeIdOrNull", "ended", "transactionType", "unitId"),
@@ -420,7 +421,7 @@ class AdvertisingRightSetReadPostgresTest extends IntakeApiTestBase {
 
 		long withoutTransaction = counter.count(() -> {
 			IllegalStateException refused = assertThrows(IllegalStateException.class,
-					() -> rights.answerUnderShareLock(pair));
+					() -> rights.answerUnderShareLock(pair, Instant.now()));
 			assertEquals(IllegalStateException.class, refused.getClass());
 		});
 		// the refused call marks the joined transaction rollback-only, so the template rolls it back on purpose
@@ -430,7 +431,7 @@ class AdvertisingRightSetReadPostgresTest extends IntakeApiTestBase {
 			status.setRollbackOnly();
 			return counter.count(() -> {
 				IllegalStateException refused = assertThrows(IllegalStateException.class,
-						() -> rights.answerUnderShareLock(pair));
+						() -> rights.answerUnderShareLock(pair, Instant.now()));
 				assertEquals(IllegalStateException.class, refused.getClass());
 			});
 		});
@@ -446,11 +447,11 @@ class AdvertisingRightSetReadPostgresTest extends IntakeApiTestBase {
 		Chain other = drafted();
 
 		Optional<AdvertisingRightView> answer = inTransaction(false,
-				() -> rights.answerUnderShareLock(new AdvertisingPair(chain.unitId(), chain.agreementId())));
+				() -> rights.answerUnderShareLock(new AdvertisingPair(chain.unitId(), chain.agreementId()), Instant.now()));
 		Optional<AdvertisingRightView> otherUnit = inTransaction(false,
-				() -> rights.answerUnderShareLock(new AdvertisingPair(other.unitId(), chain.agreementId())));
+				() -> rights.answerUnderShareLock(new AdvertisingPair(other.unitId(), chain.agreementId()), Instant.now()));
 		Optional<AdvertisingRightView> unknown = inTransaction(false,
-				() -> rights.answerUnderShareLock(new AdvertisingPair(chain.unitId(), UNKNOWN)));
+				() -> rights.answerUnderShareLock(new AdvertisingPair(chain.unitId(), UNKNOWN), Instant.now()));
 
 		assertTrue(answer.orElseThrow().allowed());
 		assertEquals(8_000_000L, answer.orElseThrow().termsInEffectOrNull().monthlyRentOrNull());

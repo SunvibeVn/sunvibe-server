@@ -77,7 +77,7 @@ public class ListingPublicationCommandService implements ListingPublicationComma
         // step (3), listing BR-5, BR-16: a malformed or unknown listing, or a caller who is not the assigned SALE or
         // SALE_LEADER, answers the one "not found"
         ListingRow row = rowOf(command.listingId());
-        AgreementStandingFacts standing = rights.standings(List.of(row.agreementId())).stream()
+        AgreementStandingFacts standing = rights.standings(List.of(row.agreementId()), now).stream()
                 .filter(found -> row.agreementId().equals(found.agreementId()))
                 .findFirst()
                 .filter(found -> ListingAccessPolicy.mayPutLive(viewer.expandedAuthorities(), viewer.userId(),

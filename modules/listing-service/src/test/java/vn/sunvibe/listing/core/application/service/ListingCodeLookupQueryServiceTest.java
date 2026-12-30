@@ -28,6 +28,7 @@ import vn.sunvibe.listing.core.domain.model.listing.TakedownRecord;
 import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
 import vn.sunvibe.listing.core.domain.policy.listing.FreshnessPolicy;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
+import vn.sunvibe.listing.core.testsupport.OneInstant;
 import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
 import vn.sunvibe.listing.core.testsupport.StubUnitInventoryPort;
@@ -318,6 +319,21 @@ class ListingCodeLookupQueryServiceTest {
         assertAll(
                 () -> assertTrue(transactional.readOnly()),
                 () -> assertEquals(Isolation.REPEATABLE_READ, transactional.isolation()));
+    }
+
+    /**
+     * brokerage-agreement E05-S12 spec S12-D10: the standing and the display facts of one lookup are asked at one
+     * instant: the one given, or the start of the request.
+     */
+    @Test
+    void rightsPort_oneRequest_oneInstant() {
+        everyCase();
+
+        assertAll(
+                () -> OneInstant.assertGiven("lookupAt", rights, NOW,
+                        () -> service(wards).lookupAt(codeOf(HOLDING), MANAGER, NOW)),
+                () -> OneInstant.assertOwn("lookup", rights, () -> service(wards).lookup(codeOf(HOLDING), MANAGER)));
+        assertEquals(2 + 2, rights.calls().size());
     }
 
     // ---- the calls of one lookup

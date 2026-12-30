@@ -19,10 +19,12 @@ import vn.sunvibe.listing.core.domain.policy.listing.FreshnessPolicy;
 import vn.sunvibe.listing.core.domain.policy.listing.ListingDisplayPolicy;
 import vn.sunvibe.listing.core.domain.repository.ListingRow;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
+import vn.sunvibe.listing.core.testsupport.OneInstant;
 import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
 import vn.sunvibe.listing.core.testsupport.StubUnitInventoryPort;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -66,27 +68,27 @@ class DisplayConditionsAssemblerTest {
     };
     private final StubAdvertisingRightPort rights = new StubAdvertisingRightPort() {
         @Override
-        public Optional<AdvertisingAnswerFacts> answerUnderShareLock(String unitId, String agreementId) {
+        public Optional<AdvertisingAnswerFacts> answerUnderShareLock(String unitId, String agreementId, Instant now) {
             log.add("answerUnderShareLock");
-            return super.answerUnderShareLock(unitId, agreementId);
+            return super.answerUnderShareLock(unitId, agreementId, now);
         }
 
         @Override
-        public Optional<AgreementTermsFacts> terms(String unitId, String agreementId) {
+        public Optional<AgreementTermsFacts> terms(String unitId, String agreementId, Instant now) {
             log.add("terms");
-            return super.terms(unitId, agreementId);
+            return super.terms(unitId, agreementId, now);
         }
 
         @Override
-        public Optional<AdvertisingReviewFacts> review(String unitId, String agreementId) {
+        public Optional<AdvertisingReviewFacts> review(String unitId, String agreementId, Instant now) {
             log.add("review");
-            return super.review(unitId, agreementId);
+            return super.review(unitId, agreementId, now);
         }
 
         @Override
-        public UnitDisplayFacts displayFacts(Collection<UnitAgreementPair> pairs) {
+        public UnitDisplayFacts displayFacts(Collection<UnitAgreementPair> pairs, Instant now) {
             log.add("displayFacts");
-            return super.displayFacts(pairs);
+            return super.displayFacts(pairs, now);
         }
     };
     private final StubUnitInventoryPort units = new StubUnitInventoryPort() {
@@ -393,7 +395,7 @@ class DisplayConditionsAssemblerTest {
                 true, snapshotTerms(), null, null);
         StubAdvertisingRightPort twice = new StubAdvertisingRightPort() {
             @Override
-            public List<AdvertisingReviewFacts> reviews(Collection<UnitAgreementPair> pairs) {
+            public List<AdvertisingReviewFacts> reviews(Collection<UnitAgreementPair> pairs, Instant now) {
                 return List.of(review, review);
             }
         };
@@ -573,6 +575,29 @@ class DisplayConditionsAssemblerTest {
         assertAll(
                 () -> assertNull(entry.conditionsOrNull().unitAvailabilityOrNull()),
                 () -> assertEquals(List.of(), entry.usableSourceIds()));
+    }
+
+    /** brokerage-agreement E05-S12 spec S12-D10: every form asks E05 at the instant its caller gives. */
+    @Test
+    void rightsPort_oneRequest_oneInstant() {
+        holdingWorld();
+        allowedReview();
+        List<ListingRow> rows = List.of(ROW);
+        Map<String, FreshnessSummary> freshness = Map.of(LISTING, confirmedToday());
+
+        assertAll(
+                () -> OneInstant.assertGiven("under the share lock", rights, NOW,
+                        () -> assembler().underShareLock(ROW, ListingState.PUBLISHED, NOW)),
+                () -> OneInstant.assertGiven("under the share lock with a record's summary", rights, NOW,
+                        () -> assembler().underShareLock(ROW, ListingState.PUBLISHED, confirmedToday(), NOW)),
+                () -> OneInstant.assertGiven("one listing", rights, NOW,
+                        () -> assembler().fromOneRead(ROW, ListingState.PUBLISHED, NOW)),
+                () -> OneInstant.assertGiven("one listing and its sources", rights, NOW,
+                        () -> assembler().withoutLockAndSources(ROW, ListingState.PUBLISHED, NOW)),
+                () -> OneInstant.assertGiven("a set in two reads", rights, NOW,
+                        () -> assembler().withoutLock(rows, freshness, NOW)),
+                () -> OneInstant.assertGiven("a set in one read", rights, NOW,
+                        () -> assembler().fromOneRead(rows, freshness, NOW)));
     }
 
     /** E05's review allows, with the snapshot's terms in effect. */

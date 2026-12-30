@@ -22,6 +22,7 @@ import vn.sunvibe.listing.core.domain.model.photo.SpaceLabel;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryPhotoIntakeHealthRepository;
+import vn.sunvibe.listing.core.testsupport.OneInstant;
 import vn.sunvibe.listing.core.testsupport.RecordingPhotographerDirectoryPort;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
 
@@ -281,6 +282,16 @@ class ListingPhotoQueryServiceTest {
             notFound(() -> service.photographers(LISTING, new ListingViewer("01READER", Set.of(role))));
         }
         notFound(() -> service.photographers(LISTING, new ListingViewer(SALE, Set.of("ROLE_ADMIN"))));
+    }
+
+    /** brokerage-agreement E05-S12 spec S12-D10: each read asks E05 at one instant, the start of the read. */
+    @Test
+    void rightsPort_oneRequest_oneInstant() {
+        assertAll(
+                () -> OneInstant.assertOwn("revisionPhotos", rights,
+                        () -> service.revisionPhotos(LISTING, 1, SALE_VIEWER)),
+                () -> OneInstant.assertOwn("photographers", rights, () -> service.photographers(LISTING, SALE_VIEWER)));
+        assertEquals(2 + 1, rights.calls().size());
     }
 
     @Test

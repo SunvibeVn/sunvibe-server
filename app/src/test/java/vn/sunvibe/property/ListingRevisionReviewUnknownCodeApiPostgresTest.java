@@ -2,6 +2,7 @@ package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -59,28 +60,28 @@ class ListingRevisionReviewUnknownCodeApiPostgresTest extends ListingReviewApiTe
 			return new AdvertisingRightPort() {
 
 				@Override
-				public List<AgreementStandingFacts> standings(Collection<String> agreementIds) {
-					return real.standings(agreementIds);
+				public List<AgreementStandingFacts> standings(Collection<String> agreementIds, Instant now) {
+					return real.standings(agreementIds, now);
 				}
 
 				@Override
-				public Optional<AdvertisingAnswerFacts> answer(String unitId, String agreementId) {
-					return real.answer(unitId, agreementId);
+				public Optional<AdvertisingAnswerFacts> answer(String unitId, String agreementId, Instant now) {
+					return real.answer(unitId, agreementId, now);
 				}
 
 				@Override
-				public Optional<AdvertisingAnswerFacts> answerUnderShareLock(String unitId, String agreementId) {
-					return real.answerUnderShareLock(unitId, agreementId);
+				public Optional<AdvertisingAnswerFacts> answerUnderShareLock(String unitId, String agreementId, Instant now) {
+					return real.answerUnderShareLock(unitId, agreementId, now);
 				}
 
 				@Override
-				public Optional<AgreementTermsFacts> terms(String unitId, String agreementId) {
-					return real.terms(unitId, agreementId);
+				public Optional<AgreementTermsFacts> terms(String unitId, String agreementId, Instant now) {
+					return real.terms(unitId, agreementId, now);
 				}
 
 				@Override
-				public Optional<AdvertisingReviewFacts> review(String unitId, String agreementId) {
-					return real.review(unitId, agreementId).map(facts -> new AdvertisingReviewFacts(facts.unitId(),
+				public Optional<AdvertisingReviewFacts> review(String unitId, String agreementId, Instant now) {
+					return real.review(unitId, agreementId, now).map(facts -> new AdvertisingReviewFacts(facts.unitId(),
 							facts.agreementId(), facts.ended(), false, List.of("SCRATCH_GROUP"), facts.endDateOrNull(),
 							facts.interiorPhotos(), facts.exteriorPhotos(), facts.inEffectOrNull(),
 							facts.pendingStartDateOrNull(), facts.pendingOrNull()));

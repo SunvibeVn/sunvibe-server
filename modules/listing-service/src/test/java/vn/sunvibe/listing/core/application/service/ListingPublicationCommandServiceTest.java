@@ -26,6 +26,7 @@ import vn.sunvibe.listing.core.domain.policy.listing.FreshnessPolicy;
 import vn.sunvibe.listing.core.domain.repository.ListingRow;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
 import vn.sunvibe.listing.core.testsupport.NoLockWaits;
+import vn.sunvibe.listing.core.testsupport.OneInstant;
 import vn.sunvibe.listing.core.testsupport.RecordingEventOutboxPort;
 import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
@@ -285,21 +286,22 @@ class ListingPublicationCommandServiceTest {
         listings.putFreshness(LISTING, confirmedToday(), null);
         rights = new StubAdvertisingRightPort() {
             @Override
-            public List<AgreementStandingFacts> standings(Collection<String> agreementIds) {
+            public List<AgreementStandingFacts> standings(Collection<String> agreementIds, Instant now) {
                 log.add("standings");
-                return seededRights.standings(agreementIds);
+                return seededRights.standings(agreementIds, now);
             }
 
             @Override
-            public Optional<AdvertisingAnswerFacts> answerUnderShareLock(String unitId, String agreementId) {
+            public Optional<AdvertisingAnswerFacts> answerUnderShareLock(String unitId, String agreementId,
+                                                                         Instant now) {
                 log.add("answerUnderShareLock");
-                return seededRights.answerUnderShareLock(unitId, agreementId);
+                return seededRights.answerUnderShareLock(unitId, agreementId, now);
             }
 
             @Override
-            public Optional<AgreementTermsFacts> terms(String unitId, String agreementId) {
+            public Optional<AgreementTermsFacts> terms(String unitId, String agreementId, Instant now) {
                 log.add("terms");
-                return seededRights.terms(unitId, agreementId);
+                return seededRights.terms(unitId, agreementId, now);
             }
         };
         units = new StubUnitInventoryPort() {
@@ -357,6 +359,17 @@ class ListingPublicationCommandServiceTest {
         assertEquals(ListingRefusedException.Reason.LISTING_ARCHIVED, assertThrows(ListingRefusedException.class,
                 () -> service().putLive(command(1, VERSION), SALE_VIEWER)).reason());
         assertNothingWritten();
+    }
+
+    /** brokerage-agreement E05-S12 spec S12-D10: the put live asks E05 three times, all at the start of the command. */
+    @Test
+    void rightsPort_oneRequest_oneInstant() {
+        world(ListingState.UNPUBLISHED, approved(1));
+
+        OneInstant.assertOwn("putLive", rights, () -> service().putLive(command(1, VERSION), SALE_VIEWER));
+
+        assertEquals(List.of("standings [" + AGREEMENT + "]", "answerUnderShareLock " + UNIT + " " + AGREEMENT,
+                "terms " + UNIT + " " + AGREEMENT), rights.calls());
     }
 
     /**

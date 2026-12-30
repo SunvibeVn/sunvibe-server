@@ -82,7 +82,7 @@ abstract class AgreementStopApiTestBase extends IntakeApiTestBase {
 
 	/** The published standing of the agreement: whether it ended (E05-S6, unchanged). */
 	boolean standingEnded(String agreementId) {
-		return advertisingRights.standings(List.of(agreementId)).getFirst().ended();
+		return advertisingRights.standings(List.of(agreementId), Instant.now()).getFirst().ended();
 	}
 
 	/** The ids the published unfinished read answers for the unit; it reads the stored state. */
@@ -93,7 +93,8 @@ abstract class AgreementStopApiTestBase extends IntakeApiTestBase {
 
 	/** The published answer of the unit under the agreement. */
 	AdvertisingRightView answer(Chain chain) {
-		return advertisingRights.answers(List.of(new AdvertisingPair(chain.unitId(), chain.agreementId()))).getFirst();
+		return advertisingRights.answers(List.of(new AdvertisingPair(chain.unitId(), chain.agreementId())), Instant.now())
+				.getFirst();
 	}
 
 	@AfterEach
