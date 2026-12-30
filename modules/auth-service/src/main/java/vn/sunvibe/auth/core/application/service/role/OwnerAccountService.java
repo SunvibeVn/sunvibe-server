@@ -107,11 +107,11 @@ public class OwnerAccountService implements OwnerAccountUseCase {
         UserId id = UserId.from(userId);
         Optional<AccountStanding> standing = userRepository.findStanding(id);
         if (standing.isEmpty()) {
-            return new OwnerStanding(false, NO_ROW);
+            return new OwnerStanding(false, false, NO_ROW);
         }
         AccountStanding row = standing.get();
-        boolean mayAuthenticate = OwnerStandingPolicy.mayAuthenticate(row);
-        return new OwnerStanding(mayAuthenticate && !OwnerStandingPolicy.holdsStaffRole(userRepository.findRoleNames(id)),
+        boolean nonStaffAccount = !OwnerStandingPolicy.holdsStaffRole(userRepository.findRoleNames(id));
+        return new OwnerStanding(nonStaffAccount && OwnerStandingPolicy.mayAuthenticate(row), nonStaffAccount,
                 row.signInLosses());
     }
 

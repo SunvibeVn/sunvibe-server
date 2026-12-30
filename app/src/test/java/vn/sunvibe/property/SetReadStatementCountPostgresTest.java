@@ -575,6 +575,28 @@ class SetReadStatementCountPostgresTest extends IntakeApiTestBase {
 		assertEquals(READ_4, all);
 	}
 
+	/**
+	 * Brokerage-agreement BR-4 (AU-4): whether an account is a staff account is read for every account found, so a set in
+	 * which nobody may sign in reads the role names too; one in which nobody has a row reads none.
+	 */
+	@Test
+	void ownerStandings_nobodyMaySignIn_roleNamesStillRead() throws Exception {
+		List<String> locked = List.of(owner().userId(), owner().userId());
+		locked.forEach(user -> assertEquals(1, jdbc.update("UPDATE users SET user_status = 'LOCK' WHERE id = ?", user)));
+		List<String> forty = filledTo40(locked, "USER");
+		AtomicReference<Map<String, OwnerStanding>> answer = new AtomicReference<>();
+
+		long one = counted(() -> ownerStandings.ownerStandings(locked.subList(0, 1)), answer);
+		assertEquals(1, answer.get().size());
+		long all = counted(() -> ownerStandings.ownerStandings(forty), answer);
+		assertEquals(40, answer.get().size());
+		long withoutARow = counted(() -> ownerStandings.ownerStandings(unknown("USER", 40)), answer);
+
+		assertEquals(READ_4, one);
+		assertEquals(READ_4, all);
+		assertEquals(READ_4 - 1, withoutARow);
+	}
+
 	@Test
 	void staffPhones_onePhoneOrForty_sameStatements() {
 		Set<String> forty = IntStream.range(0, 40).mapToObj(number -> String.format("+84700%06d", number))
@@ -631,7 +653,8 @@ class SetReadStatementCountPostgresTest extends IntakeApiTestBase {
 		assertEquals(READ_2 + 1, standingStatements);
 		assertEquals(251, ownerAnswer.get().size());
 		assertEquals(owners.ownerStanding(owner), ownerAnswer.get().get(owner));
-		users.subList(1, users.size()).forEach(user -> assertEquals(new OwnerStanding(false, -1), ownerAnswer.get().get(user)));
+		users.subList(1, users.size()).forEach(user -> assertEquals(new OwnerStanding(false, false, -1),
+				ownerAnswer.get().get(user)));
 		assertEquals(READ_4 + 1, ownerStatements);
 	}
 

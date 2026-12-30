@@ -20,7 +20,7 @@ class AuthOwnerStandingAdapterTest {
 	@Test
 	void ownerStandingsAdapter_mapsEveryField() {
 		assertEquals(Map.of("01USER", new OwnerStandingFacts(true, 3)),
-				answering(Map.of("01USER", new OwnerStanding(true, 3))).ownerStandings(List.of("01USER")));
+				answering(Map.of("01USER", new OwnerStanding(true, true, 3))).ownerStandings(List.of("01USER")));
 	}
 
 	@Test
@@ -31,6 +31,6 @@ class AuthOwnerStandingAdapterTest {
 	@Test
 	void ownerStandingsAdapter_unknownUser_keptAsNotEligible() {
 		assertEquals(Map.of("01UNKNOWN", new OwnerStandingFacts(false, -1)),
-				answering(Map.of("01UNKNOWN", new OwnerStanding(false, -1))).ownerStandings(List.of("01UNKNOWN")));
+				answering(Map.of("01UNKNOWN", new OwnerStanding(false, false, -1))).ownerStandings(List.of("01UNKNOWN")));
 	}
 }

@@ -21,8 +21,8 @@ class AuthOwnerEligibilityAdapterTest {
 
 	private final AuthOwnerEligibilityAdapter adapter = new AuthOwnerEligibilityAdapter(userIds -> {
 		calls.add("ownerStandings " + userIds);
-		return Map.of("O1", new OwnerStanding(true, 0), "O2", new OwnerStanding(false, 3),
-				"O3", new OwnerStanding(false, -1));
+		return Map.of("O1", new OwnerStanding(true, true, 0), "O2", new OwnerStanding(false, true, 3),
+				"O3", new OwnerStanding(false, false, -1));
 	});
 
 	@Test
