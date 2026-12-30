@@ -50,7 +50,11 @@ public interface IntakeTrailDomainRepository {
     /** How often a phone that somebody gave on this lead was refused as a staff phone. */
     int staffPhoneRefusalsOnLead(String leadId);
 
-    /** Everyone who ran an assignee command on any intake of the lead. */
+    /**
+     * Everyone who ran an assignee command on any intake of the lead, and every account that ever confirmed on one, whatever
+     * became of the confirmation (property-create paper-owner PL-50). Evidence on paper names no account, and a request that
+     * nobody confirmed adds nobody.
+     */
     Set<String> actorsOfLead(String leadId);
 
     /**
