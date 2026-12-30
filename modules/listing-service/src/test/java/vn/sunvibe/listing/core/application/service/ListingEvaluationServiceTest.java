@@ -52,6 +52,7 @@ import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -715,9 +716,9 @@ class ListingEvaluationServiceTest {
         List<String> order = new ArrayList<>();
         RecordingAgreementEndUseCase ends = new RecordingAgreementEndUseCase() {
             @Override
-            public EndedListingsPage endedAfter(String afterIdOrNull, int limit) {
+            public EndedListingsPage endedAfter(String afterIdOrNull, int limit, Instant at) {
                 order.add("endedAfter " + afterIdOrNull + " " + limit);
-                return super.endedAfter(afterIdOrNull, limit);
+                return super.endedAfter(afterIdOrNull, limit, at);
             }
 
             @Override
@@ -860,6 +861,24 @@ class ListingEvaluationServiceTest {
         assertAll(
                 () -> assertEquals(List.of(), ends.calls(), "no page read, no archive"),
                 () -> assertEquals(List.of(), archiveLines()));
+    }
+
+    /**
+     * brokerage-agreement E05-S12 spec S12-D10: one run judges at its own instant: two pages and two archives of the
+     * archive pass, and the two chunks of the walk.
+     */
+    @Test
+    void run_archiveAndDisplayPass_oneInstant() {
+        firstSight(3);
+        RecordingAgreementEndUseCase ends = new RecordingAgreementEndUseCase()
+                .answerPages(new EndedListingsPage(List.of(id(7)), id(8), true),
+                        new EndedListingsPage(List.of(id(9)), id(9), false));
+
+        service(ends, listings, 2).runOnceAt(now);
+
+        assertAll(
+                () -> assertEquals(Collections.nCopies(4, now), ends.instants(), ends.calls().toString()),
+                () -> assertEquals(Collections.nCopies(2, now), rights.instants(), rights.calls().toString()));
     }
 
     /**
@@ -1031,9 +1050,9 @@ class ListingEvaluationServiceTest {
     private static StubAdvertisingRightPort sizedRights(List<Integer> sizes) {
         return new StubAdvertisingRightPort() {
             @Override
-            public List<AdvertisingReviewFacts> reviews(Collection<UnitAgreementPair> pairs) {
+            public List<AdvertisingReviewFacts> reviews(Collection<UnitAgreementPair> pairs, Instant at) {
                 sizes.add(pairs.size());
-                return super.reviews(pairs);
+                return super.reviews(pairs, at);
             }
         };
     }

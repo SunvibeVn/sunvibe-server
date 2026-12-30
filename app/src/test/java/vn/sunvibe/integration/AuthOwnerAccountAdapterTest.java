@@ -22,7 +22,7 @@ import vn.sunvibe.auth.core.application.usecase.role.OwnerStanding;
 class AuthOwnerAccountAdapterTest {
 
 	private final List<String> calls = new ArrayList<>();
-	private OwnerStanding standing = new OwnerStanding(true, 0);
+	private OwnerStanding standing = new OwnerStanding(true, true, 0);
 
 	private final AuthOwnerAccountAdapter adapter = new AuthOwnerAccountAdapter(new OwnerAccountUseCase() {
 		@Override
@@ -61,9 +61,21 @@ class AuthOwnerAccountAdapterTest {
 	void eligibleOwner_forwardsTheStanding() {
 		assertTrue(adapter.eligibleOwner("01OWNER"));
 
-		standing = new OwnerStanding(false, 2);
+		standing = new OwnerStanding(false, true, 2);
 		assertFalse(adapter.eligibleOwner("01OTHER"));
 
 		assertEquals(List.of("01OWNER", "01OTHER"), calls);
+	}
+
+	/** OW-9, brokerage-agreement BR-4: the landlord's question answers whether the account is staff, not whether it signs in. */
+	@Test
+	void nonStaffAccount_answersTheFactNotTheSignIn() {
+		standing = new OwnerStanding(false, true, 2);
+		assertTrue(adapter.nonStaffAccount("01LOCKED"));
+
+		standing = new OwnerStanding(false, false, 0);
+		assertFalse(adapter.nonStaffAccount("01STAFF"));
+
+		assertEquals(List.of("01LOCKED", "01STAFF"), calls);
 	}
 }

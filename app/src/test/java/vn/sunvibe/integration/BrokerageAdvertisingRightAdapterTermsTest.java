@@ -3,6 +3,7 @@ package vn.sunvibe.integration;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -27,6 +28,8 @@ import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementTe
  */
 class BrokerageAdvertisingRightAdapterTermsTest {
 
+	private static final Instant NOW = Instant.parse("2026-12-30T03:00:00Z");
+
 	private final FakeAdvertisingRights rights = new FakeAdvertisingRights();
 	private final BrokerageAdvertisingRightAdapter adapter = new BrokerageAdvertisingRightAdapter(rights,
 			unitIds -> {
@@ -46,7 +49,7 @@ class BrokerageAdvertisingRightAdapterTermsTest {
 		rights.answers = List.of(new AdvertisingRightView("01UNITA", "01AGRA", false, true, List.of(), null, null, false,
 				false, inEffect, LocalDate.parse("2026-12-01"), null, pending));
 
-		AgreementTermsFacts facts = adapter.terms("01UNITA", "01AGRA").orElseThrow();
+		AgreementTermsFacts facts = adapter.terms("01UNITA", "01AGRA", NOW).orElseThrow();
 
 		assertEquals(new AgreementTermsFacts(false,
 				new AgreementTermsFacts.Terms(8_000_000L, "MONTHS", 2, null, 6, 1, List.of(
@@ -63,7 +66,7 @@ class BrokerageAdvertisingRightAdapterTermsTest {
 	void terms_noAnswer_empty() {
 		rights.answers = List.of();
 
-		assertEquals(Optional.empty(), adapter.terms("01UNITA", "01AGRA"));
+		assertEquals(Optional.empty(), adapter.terms("01UNITA", "01AGRA", NOW));
 	}
 
 	@Test
@@ -71,7 +74,7 @@ class BrokerageAdvertisingRightAdapterTermsTest {
 		rights.answers = List.of(new AdvertisingRightView("01UNITA", "01AGRA", true, false, List.of("ENDED"), null, null,
 				false, false, null, null, null, new AdvertisingRightView.Terms(null, null, null, null, List.of())));
 
-		AgreementTermsFacts facts = adapter.terms("01UNITA", "01AGRA").orElseThrow();
+		AgreementTermsFacts facts = adapter.terms("01UNITA", "01AGRA", NOW).orElseThrow();
 
 		assertEquals(true, facts.ended());
 		assertNull(facts.inEffectOrNull());
@@ -79,18 +82,28 @@ class BrokerageAdvertisingRightAdapterTermsTest {
 		assertEquals(new AgreementTermsFacts.Terms(null, null, null, null, null, null, List.of()), facts.pendingOrNull());
 	}
 
+	/** IN-2 (E05-S12 spec S12-D10): E05 judges the instant listing gave. */
+	@Test
+	void eachRead_instantGiven_passedOn() {
+		adapter.terms("01UNITA", "01AGRA", NOW);
+
+		assertEquals(List.of(NOW), rights.instants);
+	}
+
 	/** Records each call and answers what the test set; the unit read is not listing's and fails. */
 	private static final class FakeAdvertisingRights implements AdvertisingRightUseCase {
 
 		private final List<String> calls = new ArrayList<>();
+		private final List<Instant> instants = new ArrayList<>();
 		private List<AgreementStandingView> standings = List.of();
 		private List<AdvertisingRightView> answers = List.of();
 		private Optional<AdvertisingRightView> locked = Optional.empty();
 		private RuntimeException failure;
 
 		@Override
-		public List<AdvertisingRightView> answers(Collection<AdvertisingPair> pairs) {
+		public List<AdvertisingRightView> answers(Collection<AdvertisingPair> pairs, Instant now) {
 			calls.add("answers " + pairs);
+			instants.add(now);
 			failIfAsked();
 			return answers;
 		}
@@ -101,19 +114,19 @@ class BrokerageAdvertisingRightAdapterTermsTest {
 		}
 
 		@Override
-		public List<AdvertisingRightView> answers(Collection<AdvertisingPair> pairs, List<UnitBasisFacts> units) {
+		public List<AdvertisingRightView> answers(Collection<AdvertisingPair> pairs, List<UnitBasisFacts> units, Instant now) {
 			throw new UnsupportedOperationException();
 		}
 
 		@Override
-		public List<AgreementStandingView> standings(Collection<String> agreementIds) {
+		public List<AgreementStandingView> standings(Collection<String> agreementIds, Instant now) {
 			calls.add("standings " + agreementIds);
 			failIfAsked();
 			return standings;
 		}
 
 		@Override
-		public Optional<AdvertisingRightView> answerUnderShareLock(AdvertisingPair pair) {
+		public Optional<AdvertisingRightView> answerUnderShareLock(AdvertisingPair pair, Instant now) {
 			calls.add("answerUnderShareLock " + pair);
 			failIfAsked();
 			return locked;

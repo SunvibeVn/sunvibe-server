@@ -39,6 +39,7 @@ import vn.sunvibe.listing.core.domain.policy.listing.FreshnessPolicy;
 import vn.sunvibe.listing.core.domain.repository.OpenStops;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
 import vn.sunvibe.listing.core.testsupport.NoLockWaits;
+import vn.sunvibe.listing.core.testsupport.OneInstant;
 import vn.sunvibe.listing.core.testsupport.RacingStopsRepository;
 import vn.sunvibe.listing.core.testsupport.RecordingEventOutboxPort;
 import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
@@ -533,6 +534,44 @@ class ListingStopCommandServiceTest {
             assertEquals(List.of(), listings.calls(), listingId);
             assertEquals(List.of(), rights.calls(), listingId);
         }
+    }
+
+    /**
+     * brokerage-agreement E05-S12 spec S12-D10: a command asks E05 at its start, the resume and the reinstatement also
+     * under the share lock of the agreement.
+     */
+    @Test
+    void rightsPort_oneRequest_oneInstant() {
+        assertAll(
+                () -> {
+                    world(ListingState.PUBLISHED, OpenStops.NONE, live(1));
+                    OneInstant.assertOwn("pause", rights, () -> service().pause(pause(VERSION), SALE_VIEWER));
+                },
+                () -> {
+                    world(ListingState.PAUSED, new OpenStops(openPause(), null), live(1), approved(2));
+                    OneInstant.assertOwn("resume", rights, () -> service().resume(resume(VERSION), SALE_VIEWER));
+                    assertAskedUnderShareLock();
+                },
+                () -> {
+                    world(ListingState.PUBLISHED, OpenStops.NONE, live(1));
+                    OneInstant.assertOwn("takeDown", rights, () -> service().takeDown(takedown(VERSION), SALE_VIEWER));
+                },
+                () -> {
+                    world(ListingState.URGENTLY_UNPUBLISHED,
+                            new OpenStops(null, openTakedown(ListingState.UNPUBLISHED)), approved(1));
+                    OneInstant.assertOwn("reinstate", rights,
+                            () -> service().reinstate(reinstate(VERSION), REVIEWER_VIEWER));
+                    assertAskedUnderShareLock();
+                },
+                () -> {
+                    world(ListingState.PUBLISHED, OpenStops.NONE, live(1));
+                    OneInstant.assertOwn("archive", rights, () -> service().archive(archive(VERSION), SALE_VIEWER));
+                });
+    }
+
+    private void assertAskedUnderShareLock() {
+        assertTrue(rights.calls().stream().anyMatch(call -> call.startsWith("answerUnderShareLock")),
+                rights.calls().toString());
     }
 
     private static ListingArchiveCommand archive(long version) {

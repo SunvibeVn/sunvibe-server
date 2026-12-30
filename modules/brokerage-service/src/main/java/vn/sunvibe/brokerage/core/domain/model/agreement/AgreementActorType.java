@@ -13,11 +13,14 @@ public enum AgreementActorType {
     /** No actor: a transition Sunvibe's jobs stored when it fell due (a lapse, a start). */
     SYSTEM;
 
-    /** The type of a row's actor: none is SYSTEM, the agreement's owner is OWNER, anyone else STAFF. */
-    public static AgreementActorType of(String actorUserIdOrNull, String ownerUserId) {
+    /**
+     * The type of a row's actor: none is SYSTEM, the agreement's owner is OWNER, anyone else STAFF. The agreement of a
+     * landlord record has no owner's account, so none of its actors is the owner.
+     */
+    public static AgreementActorType of(String actorUserIdOrNull, String ownerUserIdOrNull) {
         if (actorUserIdOrNull == null) {
             return SYSTEM;
         }
-        return actorUserIdOrNull.equals(ownerUserId) ? OWNER : STAFF;
+        return actorUserIdOrNull.equals(ownerUserIdOrNull) ? OWNER : STAFF;
     }
 }

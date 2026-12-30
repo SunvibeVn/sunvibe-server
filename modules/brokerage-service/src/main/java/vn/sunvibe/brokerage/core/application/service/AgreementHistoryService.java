@@ -66,7 +66,8 @@ public class AgreementHistoryService implements AgreementHistoryUseCase {
                 .orElseThrow(BrokerageNotFoundException::new);
         AgreementHistoryPage page = histories.history(agreement.getId(), query.page(), query.size());
         // brokerage-agreement BR-17: only staff actors are named; the owner is never named nor asked for, and no reason
-        // or user id is answered.
+        // or user id is answered. The agreement of a landlord record has no owner's account, so none of its actors is the
+        // owner.
         List<String> staffIds = page.rows().stream()
                 .filter(row -> actorType(row, agreement) == AgreementActorType.STAFF)
                 .map(AgreementHistoryRow::actorUserIdOrNull).distinct().toList();
@@ -81,6 +82,6 @@ public class AgreementHistoryService implements AgreementHistoryUseCase {
     }
 
     private static AgreementActorType actorType(AgreementHistoryRow row, BrokerageAgreement agreement) {
-        return AgreementActorType.of(row.actorUserIdOrNull(), agreement.getOwnerUserId());
+        return AgreementActorType.of(row.actorUserIdOrNull(), agreement.getOwnerUserIdOrNull());
     }
 }

@@ -102,7 +102,8 @@ public class DisplayConditionsAssembler {
      *                               transaction at {@code REPEATABLE_READ}
      */
     public ListingConditions withoutLockAndSources(ListingRow row, ListingState state, Instant now) {
-        UnitDisplayFacts read = rights.displayFacts(List.of(new UnitAgreementPair(row.unitId(), row.agreementId())));
+        UnitDisplayFacts read = rights.displayFacts(List.of(new UnitAgreementPair(row.unitId(), row.agreementId())),
+                now);
         Optional<AdvertisingReviewFacts> review = read.reviews().stream().findFirst();
         Advertising advertising = review.map(facts -> reviewed(facts, now)).orElse(Advertising.NONE);
         Optional<UnitAvailabilityFacts> unitFacts = of(row.unitId(), read.units());
@@ -132,7 +133,7 @@ public class DisplayConditionsAssembler {
      */
     public List<ListingConditions> withoutLock(List<ListingRow> rows, Map<String, FreshnessSummary> freshnessByListing,
                                                Instant now) {
-        return entriesOf(rows, freshnessByListing, now, pairs -> new UnitDisplayFacts(rights.reviews(pairs),
+        return entriesOf(rows, freshnessByListing, now, pairs -> new UnitDisplayFacts(rights.reviews(pairs, now),
                 units.availability(pairs.stream().map(UnitAgreementPair::unitId).distinct().toList())));
     }
 
@@ -146,7 +147,7 @@ public class DisplayConditionsAssembler {
      */
     public List<ListingConditions> fromOneRead(List<ListingRow> rows, Map<String, FreshnessSummary> freshnessByListing,
                                                Instant now) {
-        return entriesOf(rows, freshnessByListing, now, rights::displayFacts);
+        return entriesOf(rows, freshnessByListing, now, pairs -> rights.displayFacts(pairs, now));
     }
 
     /** The entries of the rows from what the read answers for their distinct pairs, in first-seen order. */
@@ -216,8 +217,8 @@ public class DisplayConditionsAssembler {
     }
 
     private Advertising lockedAdvertising(ListingRow row, Instant now) {
-        Optional<AdvertisingAnswerFacts> answer = rights.answerUnderShareLock(row.unitId(), row.agreementId());
-        Optional<AgreementTermsFacts> terms = rights.terms(row.unitId(), row.agreementId());
+        Optional<AdvertisingAnswerFacts> answer = rights.answerUnderShareLock(row.unitId(), row.agreementId(), now);
+        Optional<AgreementTermsFacts> terms = rights.terms(row.unitId(), row.agreementId(), now);
         RevisionTerms inEffect = terms.map(facts -> ListingCommandService.inEffectSnapshotOrNull(facts.inEffectOrNull(),
                 now)).orElse(null);
         return answer

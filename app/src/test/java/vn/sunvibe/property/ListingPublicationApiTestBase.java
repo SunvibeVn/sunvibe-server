@@ -29,7 +29,12 @@ abstract class ListingPublicationApiTestBase extends ListingReviewApiTestBase {
 	 * every condition holds, which only the Sale's command puts live.
 	 */
 	Drafting waitingApproval() throws Exception {
-		Drafting drafting = pendingDrafting();
+		return waitingApproval(inEffect());
+	}
+
+	/** {@link #waitingApproval()} under the agreement of this chain, which is in effect. */
+	Drafting waitingApproval(Chain chain) throws Exception {
+		Drafting drafting = pendingDrafting(chain);
 		String listingId = drafting.listingId();
 		unitAvailability(drafting.chain().unitId(), "OCCUPIED");
 		Result recorded = recordFreshness(sale, listingId, validRecord(dataVersion(listingId)));

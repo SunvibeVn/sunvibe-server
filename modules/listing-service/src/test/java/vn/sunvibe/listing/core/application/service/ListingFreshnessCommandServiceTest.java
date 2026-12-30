@@ -370,33 +370,33 @@ class ListingFreshnessCommandServiceTest {
         }
 
         @Override
-        public List<AgreementStandingFacts> standings(Collection<String> agreementIds) {
+        public List<AgreementStandingFacts> standings(Collection<String> agreementIds, Instant now) {
             methods.add("standings");
-            return delegate.standings(agreementIds);
+            return delegate.standings(agreementIds, now);
         }
 
         @Override
-        public Optional<AdvertisingAnswerFacts> answer(String unitId, String agreementId) {
+        public Optional<AdvertisingAnswerFacts> answer(String unitId, String agreementId, Instant now) {
             methods.add("answer");
-            return delegate.answer(unitId, agreementId);
+            return delegate.answer(unitId, agreementId, now);
         }
 
         @Override
-        public Optional<AdvertisingAnswerFacts> answerUnderShareLock(String unitId, String agreementId) {
+        public Optional<AdvertisingAnswerFacts> answerUnderShareLock(String unitId, String agreementId, Instant now) {
             methods.add("answerUnderShareLock");
-            return delegate.answerUnderShareLock(unitId, agreementId);
+            return delegate.answerUnderShareLock(unitId, agreementId, now);
         }
 
         @Override
-        public Optional<AgreementTermsFacts> terms(String unitId, String agreementId) {
+        public Optional<AgreementTermsFacts> terms(String unitId, String agreementId, Instant now) {
             methods.add("terms");
-            return delegate.terms(unitId, agreementId);
+            return delegate.terms(unitId, agreementId, now);
         }
 
         @Override
-        public Optional<AdvertisingReviewFacts> review(String unitId, String agreementId) {
+        public Optional<AdvertisingReviewFacts> review(String unitId, String agreementId, Instant now) {
             methods.add("review");
-            return delegate.review(unitId, agreementId);
+            return delegate.review(unitId, agreementId, now);
         }
     }
 }

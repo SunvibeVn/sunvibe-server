@@ -60,26 +60,26 @@ public class ListingPhotoQueryService implements ListingPhotoQueryUseCase {
 
     @Override
     public RevisionPhotosView revisionPhotos(String listingId, Integer revisionNoOrNull, ListingViewer viewer) {
+        Instant now = now();
         requireWellFormed(listingId);
         if (revisionNoOrNull == null) {
             throw new ListingNotFoundException();
         }
         ListingRow row = listings.findRow(listingId).orElseThrow(ListingNotFoundException::new);
-        String assignee = assigneeOf(row.agreementId());
+        String assignee = assigneeOf(row.agreementId(), now);
         // listing BR-5, BR-16: reviewers and managers read every listing, a SALE only while the current assignee
         if (!ListingAccessPolicy.mayReadListing(viewer.expandedAuthorities(), viewer.userId(), assignee)) {
             throw new ListingNotFoundException();
         }
         ListingRevision revision = listings.findRevision(listingId, revisionNoOrNull)
                 .orElseThrow(ListingNotFoundException::new);
-        Instant now = AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
         boolean draft = revision.status() == RevisionStatus.DRAFT;
         List<ListingPhotoDomainRepository.Member> shown = photos.findMembers(listingId, revision.revisionNo()).stream()
                 .filter(member -> RevisionPhotoPolicy.belongs(revision.status(), member.photo(), now))
                 .toList();
         Map<String, String> names = staff.displayNames(
                 shown.stream().map(member -> member.photo().photographerId()).distinct().toList());
-        Optional<AdvertisingReviewFacts> review = rights.review(row.unitId(), row.agreementId());
+        Optional<AdvertisingReviewFacts> review = rights.review(row.unitId(), row.agreementId(), now);
         boolean interior = review.map(AdvertisingReviewFacts::interiorPhotos).orElse(false);
         // E06-S13 spec 4.3: with uploads off nobody waits for a pause to end
         boolean intakePaused = settings.uploadEnabled() && !gate.open(now);
@@ -99,11 +99,12 @@ public class ListingPhotoQueryService implements ListingPhotoQueryUseCase {
 
     @Override
     public PhotographersView photographers(String listingId, ListingViewer viewer) {
+        Instant now = now();
         requireWellFormed(listingId);
         ListingRow row = listings.findRow(listingId).orElseThrow(ListingNotFoundException::new);
         // listing BR-16: the names are for the Sale who fills the form, nobody else (E06-S11 spec 4.6)
         if (!ListingAccessPolicy.mayDraft(viewer.expandedAuthorities(), viewer.userId(),
-                assigneeOf(row.agreementId()))) {
+                assigneeOf(row.agreementId(), now))) {
             throw new ListingNotFoundException();
         }
         return new PhotographersView(photographers.activeStaff().stream()
@@ -124,12 +125,16 @@ public class ListingPhotoQueryService implements ListingPhotoQueryUseCase {
     }
 
     /** The current assignee of the agreement's basis lead; null when unassigned or E05 no longer returns a standing. */
-    private String assigneeOf(String agreementId) {
-        return rights.standings(List.of(agreementId)).stream()
+    private String assigneeOf(String agreementId, Instant now) {
+        return rights.standings(List.of(agreementId), now).stream()
                 .filter(standing -> agreementId.equals(standing.agreementId()))
                 .findFirst()
                 .map(AgreementStandingFacts::basisLeadAssigneeIdOrNull)
                 .orElse(null);
+    }
+
+    private static Instant now() {
+        return AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
     }
 
     /** A malformed id answers as an unknown one, before any read. */

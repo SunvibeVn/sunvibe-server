@@ -19,11 +19,11 @@ public interface ListingAgreementEndUseCase {
 
     /**
      * Read only: at most {@code limit} listings not stored as archived after the cursor, in id order, with the ids of
-     * those whose agreement E05 answers ended.
+     * those whose agreement E05 answers ended at the instant of the caller's run.
      *
      * @throws IllegalArgumentException a limit outside 1 to 250
      */
-    EndedListingsPage endedAfter(String afterIdOrNull, int limit);
+    EndedListingsPage endedAfter(String afterIdOrNull, int limit, Instant now);
 
     /**
      * The listing archived by the system when E05 answers its agreement ended, under the listing row's lock; answers

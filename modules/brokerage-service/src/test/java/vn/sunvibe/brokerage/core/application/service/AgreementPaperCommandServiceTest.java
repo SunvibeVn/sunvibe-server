@@ -14,6 +14,7 @@ import vn.sunvibe.brokerage.core.application.exception.BrokerageNotFoundExceptio
 import vn.sunvibe.brokerage.core.application.shared.external.property.IntakeBasisFacts;
 import vn.sunvibe.brokerage.core.application.shared.external.property.IntakeBasisFacts.Holding;
 import vn.sunvibe.brokerage.core.application.shared.external.property.IntakeBasisFacts.Unit;
+import vn.sunvibe.brokerage.core.application.shared.external.property.OwnerIdentityFacts;
 import vn.sunvibe.brokerage.core.application.usecase.StaffViewer;
 import vn.sunvibe.brokerage.core.domain.exception.AgreementContentException;
 import vn.sunvibe.brokerage.core.domain.model.agreement.ActivationDecision;
@@ -41,11 +42,13 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.PaperDocument;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PaperDocumentType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PaperRecord;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsent;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsentWithdrawals;
 import vn.sunvibe.brokerage.core.domain.model.agreement.RecordingStatement;
 import vn.sunvibe.brokerage.core.domain.model.agreement.TermsDeposit;
 import vn.sunvibe.brokerage.core.domain.model.agreement.TransactionType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionStatus;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionTerms;
+import vn.sunvibe.brokerage.core.domain.model.owner.OwnerRef;
 import vn.sunvibe.brokerage.core.domain.repository.AgreementDomainRepository;
 import vn.sunvibe.brokerage.core.testsupport.FixedAgreementSwitches;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryAgreementRepository;
@@ -99,7 +102,8 @@ class AgreementPaperCommandServiceTest {
     private static final String A2 = "01JPAPERAGREEMENT000000002";
     private static final String A3 = "01JPAPERAGREEMENT000000003";
     private static final String UNKNOWN = "01JPAPERAGREEMENT000000009";
-    private static final List<Holding> HOLDINGS = List.of(new Holding(OWNER, "OWNER", "UNVERIFIED"));
+    private static final List<Holding> HOLDINGS = List.of(new Holding(new OwnerIdentityFacts("USER", OWNER), "OWNER",
+            "UNVERIFIED"));
     private static final LocalDate START = LocalDate.parse("2027-01-01");
     private static final PhotoConsent CONSENT = new PhotoConsent(true, false);
     private static final VersionTerms TERMS = new VersionTerms(8_000_000L,
@@ -301,12 +305,30 @@ class AgreementPaperCommandServiceTest {
     }
 
     /**
+     * RE-5 (brokerage-agreement BR-1, US-2 AC-4): an account and a landlord record whose ids are one string are two
+     * landlords, so one document does not cover both, and nothing is written.
+     */
+    @Test
+    void recordPaper_accountAndRecordOfOneId_paperOwnersDiffer() {
+        storeSent(A1, "U1", LEAD_1, OWNER, clock().minus(1, ChronoUnit.HOURS));
+        storeSentOfRecord(A2, "U2", LEAD_2, OWNER, clock().minus(1, ChronoUnit.HOURS));
+
+        AgreementRefusedException refused = recordRefused(
+                record(RecordingStatement.VERSION, SIGNED_ON, item(A1, 0L), item(A2, 0L)), VIEWER);
+
+        assertEquals(Reason.AGREEMENT_PAPER_OWNERS_DIFFER, refused.reason());
+        assertEquals(List.of(), refused.entries());
+        assertNothingWritten();
+    }
+
+    /**
      * PR-10 (unit part), step 9: the E05-S1 check on each version's own basis; the declared owner of A1's basis is no
      * longer the agreement's owner party, so A1's item answers OWNER.
      */
     @Test
     void recordPaper_notEligible_reasonGroupsPerItem() {
-        bases.basis(LEAD_2, basis(OTHER_OWNER, List.of(new Holding(OTHER_OWNER, "OWNER", "UNVERIFIED"))));
+        bases.basis(LEAD_2, basis(OTHER_OWNER, List.of(new Holding(new OwnerIdentityFacts("USER", OTHER_OWNER), "OWNER",
+                "UNVERIFIED"))));
         accounts.answer(OTHER_OWNER, true);
         storeSent(A1, "U1", LEAD_2, OWNER, clock().minus(1, ChronoUnit.HOURS));
         storeSent(A2, "U2", LEAD_1, OWNER, clock().minus(1, ChronoUnit.HOURS));
@@ -797,7 +819,7 @@ class AgreementPaperCommandServiceTest {
     private static IntakeBasisFacts basis(String declaredOwner, List<Holding> holdings) {
         return new IntakeBasisFacts("I1", "P1", "USABLE", List.of(new Unit("U1", "P101", List.of()),
                 new Unit("U2", "P102", List.of()), new Unit("U3", "P103", List.of()), new Unit(UNIT, "P104", List.of())),
-                declaredOwner, holdings);
+                new OwnerIdentityFacts("USER", declaredOwner), holdings);
     }
 
     /**
@@ -811,6 +833,16 @@ class AgreementPaperCommandServiceTest {
                 List.of(AgreementVersion.load("V" + agreementId, 1, VersionStatus.AWAITING_OWNER,
                         new AgreementPeriod(START, START.plusMonths(6)), leadId, "I1", "S9", created, sentAt, CONSENT,
                         TERMS, FEE, sentAt))));
+    }
+
+    /** As {@link #storeSent}, with a landlord record of that id as the landlord. */
+    private void storeSentOfRecord(String agreementId, String unitId, String leadId, String partyId, Instant sentAt) {
+        Instant created = sentAt.minus(1, ChronoUnit.HOURS);
+        agreements.store(BrokerageAgreement.load(agreementId, unitId, "P101", "P1", TransactionType.LONG_TERM_RENT,
+                OwnerRef.party(partyId), leadId, AgreementStatus.AWAITING_CONFIRMATION, "S9", created, sentAt, 0L,
+                List.of(AgreementVersion.load("V" + agreementId, 1, VersionStatus.AWAITING_OWNER,
+                        new AgreementPeriod(START, START.plusMonths(6)), leadId, "I1", "S9", created, sentAt, CONSENT,
+                        TERMS, FEE, sentAt)), null, null, PhotoConsentWithdrawals.NONE));
     }
 
     /** Stores an agreement DRAFTING on the unit and lead, its version 1 a DRAFT never locked, row version 0. */

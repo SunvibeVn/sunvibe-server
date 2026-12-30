@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -32,6 +33,8 @@ import vn.sunvibe.listing.core.application.shared.external.brokerage.UnitAgreeme
  */
 class BrokerageAdvertisingRightAdapterReviewTest {
 
+	private static final Instant NOW = Instant.parse("2026-12-30T03:00:00Z");
+
 	private final FakeAdvertisingRights rights = new FakeAdvertisingRights();
 	private final BrokerageAdvertisingRightAdapter adapter = new BrokerageAdvertisingRightAdapter(rights,
 			unitIds -> {
@@ -49,7 +52,7 @@ class BrokerageAdvertisingRightAdapterReviewTest {
 		rights.answers = List.of(new AdvertisingRightView("01UNITA", "01AGRA", false, false, List.of("OWNER", "SUSPENDED"),
 				LocalDate.parse("2027-06-30"), null, true, false, inEffect, LocalDate.parse("2026-12-01"), null, pending));
 
-		AdvertisingReviewFacts facts = adapter.review("01UNITA", "01AGRA").orElseThrow();
+		AdvertisingReviewFacts facts = adapter.review("01UNITA", "01AGRA", NOW).orElseThrow();
 
 		assertEquals(new AdvertisingReviewFacts("01UNITA", "01AGRA", false, false, List.of("OWNER", "SUSPENDED"),
 				LocalDate.parse("2027-06-30"), true, false,
@@ -67,7 +70,7 @@ class BrokerageAdvertisingRightAdapterReviewTest {
 	void review_noView_empty() {
 		rights.answers = List.of();
 
-		assertEquals(Optional.empty(), adapter.review("01UNITA", "01AGRA"));
+		assertEquals(Optional.empty(), adapter.review("01UNITA", "01AGRA", NOW));
 		assertEquals(List.of("answers [AdvertisingPair[unitId=01UNITA, agreementId=01AGRA]]"), rights.calls);
 	}
 
@@ -92,7 +95,7 @@ class BrokerageAdvertisingRightAdapterReviewTest {
 				.toList();
 
 		List<AdvertisingReviewFacts> answer = adapter.reviews(List.of(new UnitAgreementPair("01UNITA", "01AGRA"),
-				new UnitAgreementPair("01UNITB", "01AGRB"), new UnitAgreementPair("01UNITC", "01AGRC")));
+				new UnitAgreementPair("01UNITB", "01AGRB"), new UnitAgreementPair("01UNITC", "01AGRC")), NOW);
 
 		assertAll(
 				() -> assertEquals(List.of("answers [AdvertisingPair[unitId=01UNITA, agreementId=01AGRA],"
@@ -107,11 +110,20 @@ class BrokerageAdvertisingRightAdapterReviewTest {
 		rights.answers = List.of(new AdvertisingRightView("01UNITA", "01AGRA", false, true, List.of(), null, null, true,
 				true, null, null, null, null));
 
-		List<AdvertisingReviewFacts> answer = adapter.reviews(List.of());
+		List<AdvertisingReviewFacts> answer = adapter.reviews(List.of(), NOW);
 
 		assertAll(
 				() -> assertEquals(List.of(), rights.calls, "no call"),
 				() -> assertEquals(List.of(), answer, "empty answer"));
+	}
+
+	/** IN-2 (E05-S12 spec S12-D10): E05 judges the instant listing gave, for one pair and for a set. */
+	@Test
+	void eachRead_instantGiven_passedOn() {
+		adapter.review("01UNITA", "01AGRA", NOW);
+		adapter.reviews(List.of(new UnitAgreementPair("01UNITA", "01AGRA")), NOW.plusSeconds(1));
+
+		assertEquals(List.of(NOW, NOW.plusSeconds(1)), rights.instants);
 	}
 
 	/** What {@code review} answers for the one view, through an adapter of its own. */
@@ -119,20 +131,22 @@ class BrokerageAdvertisingRightAdapterReviewTest {
 		FakeAdvertisingRights single = new FakeAdvertisingRights();
 		single.answers = List.of(view);
 		return new BrokerageAdvertisingRightAdapter(single, unitIds -> List.of())
-				.review(view.unitId(), view.agreementId()).orElseThrow();
+				.review(view.unitId(), view.agreementId(), NOW).orElseThrow();
 	}
 
 	/** Records each call and answers what the test set; the unit read is not listing's and fails. */
 	private static final class FakeAdvertisingRights implements AdvertisingRightUseCase {
 
 		private final List<String> calls = new ArrayList<>();
+		private final List<Instant> instants = new ArrayList<>();
 		private List<AgreementStandingView> standings = List.of();
 		private List<AdvertisingRightView> answers = List.of();
 		private Optional<AdvertisingRightView> locked = Optional.empty();
 
 		@Override
-		public List<AdvertisingRightView> answers(Collection<AdvertisingPair> pairs) {
+		public List<AdvertisingRightView> answers(Collection<AdvertisingPair> pairs, Instant now) {
 			calls.add("answers " + pairs);
+			instants.add(now);
 			return answers;
 		}
 
@@ -142,18 +156,18 @@ class BrokerageAdvertisingRightAdapterReviewTest {
 		}
 
 		@Override
-		public List<AdvertisingRightView> answers(Collection<AdvertisingPair> pairs, List<UnitBasisFacts> units) {
+		public List<AdvertisingRightView> answers(Collection<AdvertisingPair> pairs, List<UnitBasisFacts> units, Instant now) {
 			throw new UnsupportedOperationException();
 		}
 
 		@Override
-		public List<AgreementStandingView> standings(Collection<String> agreementIds) {
+		public List<AgreementStandingView> standings(Collection<String> agreementIds, Instant now) {
 			calls.add("standings " + agreementIds);
 			return standings;
 		}
 
 		@Override
-		public Optional<AdvertisingRightView> answerUnderShareLock(AdvertisingPair pair) {
+		public Optional<AdvertisingRightView> answerUnderShareLock(AdvertisingPair pair, Instant now) {
 			calls.add("answerUnderShareLock " + pair);
 			return locked;
 		}

@@ -1,14 +1,26 @@
 package vn.sunvibe.listing.core.application.service;
 
 import org.junit.jupiter.api.Test;
+import vn.sunvibe.listing.core.application.command.FreshnessRecordCommand;
 import vn.sunvibe.listing.core.application.command.ListingCreateCommand;
+import vn.sunvibe.listing.core.application.command.RevisionCopyCommand;
+import vn.sunvibe.listing.core.application.command.RevisionFeaturesInput;
+import vn.sunvibe.listing.core.application.command.RevisionSaveCommand;
+import vn.sunvibe.listing.core.application.command.RevisionStartCommand;
+import vn.sunvibe.listing.core.application.command.RevisionSubmitCommand;
+import vn.sunvibe.listing.core.application.command.RevisionWithdrawCommand;
+import vn.sunvibe.listing.core.application.command.TermsCaptureCommand;
 import vn.sunvibe.listing.core.application.exception.ListingNotFoundException;
 import vn.sunvibe.listing.core.application.exception.ListingRefusedException;
 import vn.sunvibe.listing.core.application.query.ListingCreateResult;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingAnswerFacts;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementStandingFacts;
+import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementTermsFacts;
+import vn.sunvibe.listing.core.application.shared.external.property.UnitProfileFacts;
 import vn.sunvibe.listing.core.application.usecase.ListingViewer;
 import vn.sunvibe.listing.core.domain.model.listing.AgreementReasonGroup;
+import vn.sunvibe.listing.core.domain.model.listing.FreshnessChannel;
+import vn.sunvibe.listing.core.domain.model.listing.FreshnessOutcome;
 import vn.sunvibe.listing.core.domain.model.listing.Listing;
 import vn.sunvibe.listing.core.domain.model.listing.ListingCode;
 import vn.sunvibe.listing.core.domain.model.listing.ListingHistoryAction;
@@ -19,7 +31,9 @@ import vn.sunvibe.listing.core.domain.model.listing.RevisionStatus;
 import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
 import vn.sunvibe.listing.core.testsupport.NoLockWaits;
+import vn.sunvibe.listing.core.testsupport.OneInstant;
 import vn.sunvibe.listing.core.testsupport.RecordingEventOutboxPort;
+import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
 import vn.sunvibe.listing.core.testsupport.StubUnitInventoryPort;
 import vn.sunvibe.listing.core.testsupport.StubUnitProfilePort;
@@ -240,6 +254,64 @@ class ListingCommandServiceTest {
                 () -> assertEquals(ListingRefusedException.Reason.LISTING_EXISTS, refusal.reason()),
                 () -> assertEquals(List.<AgreementReasonGroup>of(), refusal.groups()),
                 () -> assertTrue(listings.inserted().isEmpty()));
+    }
+
+    /**
+     * brokerage-agreement E05-S12 spec S12-D10: each command asks E05 at one instant, its own. The create first, then one
+     * listing through the copy of its returned revision to the terms of a new Draft, then a valid confirmation that puts
+     * an approved revision live.
+     */
+    @Test
+    void rightsPort_oneRequest_oneInstant() {
+        String drafted = "01JDRAFTED0000000000000001";
+        String confirmed = "01JFRESHNESS00000000000001";
+        StubUnitProfilePort profiles = new StubUnitProfilePort();
+        profiles.profile(new UnitProfileFacts(UNIT, "APARTMENT", "48", "Đà Nẵng", "20242", "Phường Hải Châu", 2, 1, 32.5));
+        ListingCommandService commands = new ListingCommandService(listings, rights, profiles,
+                () -> "01ID" + nextId.incrementAndGet(), new CountingRandom(),
+                new DisplayConditionsAssembler(rights, new StubUnitInventoryPort(), listings),
+                new RecordingEventOutboxPort(), NoLockWaits.transaction());
+        standing(false, SALE, "LONG_TERM_RENT");
+        answer(false, true, List.of());
+        rights.terms(UNIT, AGREEMENT, new AgreementTermsFacts(false, DisplayConditionsAssemblerTest.snapshotTerms(), null,
+                null));
+
+        OneInstant.assertOwn("create", rights,
+                () -> commands.create(new ListingCreateCommand(AGREEMENT), SALE_VIEWER));
+
+        listings.put(stored(drafted, RevisionStatus.NEEDS_CHANGES));
+        listings.put(stored(confirmed, RevisionStatus.APPROVED));
+        OneInstant.assertOwn("copyRevision", rights,
+                () -> commands.copyRevision(new RevisionCopyCommand(drafted, 1, 3L), SALE_VIEWER));
+        OneInstant.assertOwn("submit", rights,
+                () -> commands.submit(new RevisionSubmitCommand(drafted, 2, 4L), SALE_VIEWER));
+        OneInstant.assertOwn("withdraw", rights,
+                () -> commands.withdraw(new RevisionWithdrawCommand(drafted, 2, 5L), SALE_VIEWER));
+        OneInstant.assertOwn("startRevision", rights,
+                () -> commands.startRevision(new RevisionStartCommand(drafted, 6L), SALE_VIEWER));
+        OneInstant.assertOwn("saveContent", rights,
+                () -> commands.saveContent(new RevisionSaveCommand(drafted, 3, 7L, RevisionFixtures.TITLE, null,
+                        new RevisionFeaturesInput(null, false, false, false, null, null, false, false, false, false,
+                                false, null, false, false)), SALE_VIEWER));
+        OneInstant.assertOwn("captureTerms", rights,
+                () -> commands.captureTerms(new TermsCaptureCommand(drafted, 3, 8L, "IN_EFFECT"), SALE_VIEWER));
+        int beforeTheRecord = rights.calls().size();
+        OneInstant.assertOwn("recordFreshness", rights,
+                () -> commands.recordFreshness(new FreshnessRecordCommand(confirmed, 3L, FreshnessChannel.CALL,
+                        FreshnessOutcome.AVAILABLE, true, true, null), SALE_VIEWER));
+        assertEquals(List.of("standings [" + AGREEMENT + "]", "answerUnderShareLock " + UNIT + " " + AGREEMENT,
+                "terms " + UNIT + " " + AGREEMENT),
+                rights.calls().subList(beforeTheRecord, rights.calls().size()), "the record asks E05 three times");
+    }
+
+    /** A listing of the agreement at data version 3, its first revision complete and of that status. */
+    private static Listing stored(String listingId, RevisionStatus status) {
+        ListingRevision revision = ListingRevision.load("R" + listingId, 1, status, SALE, RevisionFixtures.CREATED,
+                RevisionFixtures.CREATED, RevisionFixtures.completeContent(), RevisionFixtures.inEffectTerms(),
+                RevisionFixtures.unitSnapshot(), RevisionFixtures.CREATED, SALE);
+        return Listing.load(listingId, RevisionFixtures.CODE, UNIT, TransactionType.LONG_TERM_RENT, AGREEMENT,
+                ListingState.UNPUBLISHED, SALE, RevisionFixtures.CREATED, RevisionFixtures.CREATED, 3L,
+                List.of(revision));
     }
 
     private void standing(boolean ended, String assignee, String transactionType) {

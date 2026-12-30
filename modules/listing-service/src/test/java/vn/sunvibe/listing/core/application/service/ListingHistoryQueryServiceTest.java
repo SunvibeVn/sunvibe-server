@@ -16,6 +16,7 @@ import vn.sunvibe.listing.core.domain.model.listing.ListingState;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionStatus;
 import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
+import vn.sunvibe.listing.core.testsupport.OneInstant;
 import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
 
@@ -183,6 +184,15 @@ class ListingHistoryQueryServiceTest {
         assertAll(
                 () -> assertTrue(transactional.readOnly()),
                 () -> assertEquals(Isolation.REPEATABLE_READ, transactional.isolation()));
+    }
+
+    /** brokerage-agreement E05-S12 spec S12-D10: the history asks E05 at the start of the read. */
+    @Test
+    void rightsPort_oneRequest_oneInstant() {
+        put(LISTING, SALE);
+        everyKindOfRow();
+
+        OneInstant.assertOwn("history", rights, () -> service().history(LISTING, null, SALE_VIEWER));
     }
 
     /** SV-375 (2), listing-publish US-10 AC-4: a staff name is private; a row of the history does not print it. */

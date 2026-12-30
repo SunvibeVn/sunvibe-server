@@ -263,7 +263,7 @@ class ListingDisplayFactsPostgresTest extends ListingPublicationApiTestBase {
 			unit suspended: PUBLISHED hidden [ADVERTISING_RIGHT] [UNIT]
 			a second owner of the home: PUBLISHED hidden [ADVERTISING_RIGHT] [PROPERTY, OWNER]
 			agreement of another owner: PUBLISHED hidden [ADVERTISING_RIGHT] [OWNER]
-			owner's account locked: PUBLISHED hidden [ADVERTISING_RIGHT] [BASIS, PROPERTY, OWNER]
+			owner's account locked: PUBLISHED hidden [ADVERTISING_RIGHT] [BASIS, PROPERTY]
 			another rent in effect: PUBLISHED hidden [TERMS_NOT_IN_EFFECT] []
 			unit OCCUPIED: PUBLISHED hidden [UNIT_NOT_AVAILABLE] []
 			unit MAINTENANCE: PUBLISHED hidden [UNIT_NOT_AVAILABLE] []

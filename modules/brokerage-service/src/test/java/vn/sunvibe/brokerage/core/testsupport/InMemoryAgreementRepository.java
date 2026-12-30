@@ -92,7 +92,7 @@ public final class InMemoryAgreementRepository implements AgreementDomainReposit
 
     private static BrokerageAgreement withRowVersion(BrokerageAgreement agreement, long rowVersion) {
         return BrokerageAgreement.load(agreement.getId(), agreement.getUnitId(), agreement.getUnitCodeOrNull(),
-                agreement.getPropertyId(), agreement.getTransactionType(), agreement.getOwnerUserId(),
+                agreement.getPropertyId(), agreement.getTransactionType(), agreement.getOwner(),
                 agreement.getBasisLeadId(), agreement.getStatus(), agreement.getCreatedByUserId(),
                 agreement.getCreatedAt(), agreement.getUpdatedAt(), rowVersion, agreement.getVersions(),
                 agreement.getEndedAtOrNull(), agreement.getTerminationOrNull(),
@@ -115,7 +115,8 @@ public final class InMemoryAgreementRepository implements AgreementDomainReposit
     public List<BrokerageAgreement> sentToOwner(String ownerUserId, int limit) {
         calls.add("sentToOwner");
         return agreements.values().stream()
-                .filter(agreement -> agreement.getOwnerUserId().equals(ownerUserId) && latestSending(agreement) != null)
+                .filter(agreement -> ownerUserId.equals(agreement.getOwnerUserIdOrNull())
+                        && latestSending(agreement) != null)
                 .sorted(Comparator.comparing(InMemoryAgreementRepository::latestSending).reversed()
                         .thenComparing(BrokerageAgreement::getId))
                 .limit(limit)

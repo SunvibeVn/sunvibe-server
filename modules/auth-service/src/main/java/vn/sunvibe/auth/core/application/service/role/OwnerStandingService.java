@@ -20,7 +20,9 @@ import java.util.Set;
 /**
  * Read 4 of ADR-012 decision 2: the owner standing of a set of accounts with the eligibility of
  * {@link OwnerAccountService#ownerStanding}, through {@link OwnerStandingPolicy}. Per chunk, the standings in one
- * statement, then the role names of the accounts that may sign in in another (none when no account may).
+ * statement, then the role names of every account found in another, whether it may sign in or not: whether an account is a
+ * staff account does not depend on its status (brokerage-agreement BR-3(d)). A chunk in which no id has a row runs no
+ * role statement.
  */
 @Service
 @RequiredArgsConstructor
@@ -47,21 +49,20 @@ public class OwnerStandingService implements OwnerStandingUseCase {
     private Map<String, OwnerStanding> chunk(List<String> userIds) {
         List<UserId> ids = userIds.stream().map(UserId::from).toList();
         Map<UserId, AccountStanding> found = accounts.findStandings(ids);
-        Set<UserId> mayAuthenticate = new LinkedHashSet<>();
-        for (UserId id : ids) {
-            AccountStanding row = found.get(id);
-            if (row != null && OwnerStandingPolicy.mayAuthenticate(row)) {
-                mayAuthenticate.add(id);
-            }
-        }
-        Map<UserId, Set<String>> roles = mayAuthenticate.isEmpty() ? Map.of() : accounts.findRoleNames(mayAuthenticate);
+        Map<UserId, Set<String>> roles = accounts.findRoleNames(found.keySet());
         Map<String, OwnerStanding> answered = new HashMap<>();
         for (UserId id : ids) {
-            AccountStanding row = found.get(id);
-            answered.put(id.getValue(), row == null ? new OwnerStanding(false, NO_ROW)
-                    : new OwnerStanding(mayAuthenticate.contains(id)
-                            && !OwnerStandingPolicy.holdsStaffRole(roles.getOrDefault(id, Set.of())), row.signInLosses()));
+            answered.put(id.getValue(), standing(found.get(id), roles.getOrDefault(id, Set.of())));
         }
         return answered;
+    }
+
+    private static OwnerStanding standing(AccountStanding rowOrNull, Set<String> roleNames) {
+        if (rowOrNull == null) {
+            return new OwnerStanding(false, false, NO_ROW);
+        }
+        boolean nonStaffAccount = !OwnerStandingPolicy.holdsStaffRole(roleNames);
+        return new OwnerStanding(nonStaffAccount && OwnerStandingPolicy.mayAuthenticate(rowOrNull), nonStaffAccount,
+                rowOrNull.signInLosses());
     }
 }

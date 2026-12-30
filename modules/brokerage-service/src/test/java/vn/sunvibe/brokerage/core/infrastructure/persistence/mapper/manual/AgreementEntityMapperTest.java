@@ -1,7 +1,9 @@
 package vn.sunvibe.brokerage.core.infrastructure.persistence.mapper.manual;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static vn.sunvibe.shared.testsupport.StoredColumns.expected;
 
 import java.math.BigDecimal;
@@ -47,6 +49,7 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.TransactionType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionStatus;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionTerms;
 import vn.sunvibe.brokerage.core.domain.model.agreement.WithdrawalChannel;
+import vn.sunvibe.brokerage.core.domain.model.owner.OwnerRef;
 import vn.sunvibe.brokerage.core.infrastructure.persistence.entity.AgreementVersionEntity;
 import vn.sunvibe.brokerage.core.infrastructure.persistence.entity.BrokerageAgreementEntity;
 import vn.sunvibe.shared.testsupport.StoredColumns;
@@ -82,6 +85,33 @@ class AgreementEntityMapperTest {
                 "termination_note", "note-1"),
                 new AgreementTermination(TerminationType.UNIT_LET, LocalDate.of(2026, 11, 4), null,
                         IntroducedBySunvibe.NO, "note-1", at(3)));
+    }
+
+    /** brokerage-agreement BR-4 (E05-S12 spec S12-D7): the row names the landlord in the column of its kind alone. */
+    @Test
+    void toEntityAndBack_recordOwner_partyColumnOnly() {
+        BrokerageAgreementEntity row = mapper.toEntity(BrokerageAgreement.load("agreement-1", "unit-1", "code-1",
+                "property-1", TransactionType.LONG_TERM_RENT, OwnerRef.party("party-1"), "lead-1",
+                AgreementStatus.CANCELLED, "creator-1", at(1), at(2), 11L,
+                List.of(version(VersionStatus.CANCELLED, PhotoConsent.NONE, NO_FEE_STATED, FREE_OF_CHARGE, null, null,
+                        null)), null, null, PhotoConsentWithdrawals.NONE));
+
+        assertEquals(expected("owner_party_id", "party-1"), ownerColumns(row));
+        assertEquals(expected("owner_party_id", "party-1"), ownerColumns(writtenAgain(row)));
+        assertEquals("party-1", mapper.toDomain(row).getOwner().partyIdOrNull());
+    }
+
+    /** A row the CHECK would refuse is a data fault, never a request error, and its text names no id (BR-17). */
+    @Test
+    void toDomain_bothOrNoOwner_illegalStateNamesNoId() {
+        BrokerageAgreementEntity both = ownedRow("owner-1", "party-1");
+        BrokerageAgreementEntity none = ownedRow(null, null);
+
+        for (BrokerageAgreementEntity row : List.of(both, none)) {
+            IllegalStateException refused = assertThrows(IllegalStateException.class, () -> mapper.toDomain(row));
+            assertEquals("A stored agreement does not name exactly one landlord.", refused.getMessage());
+            assertNull(refused.getCause());
+        }
     }
 
     @Test
@@ -173,8 +203,8 @@ class AgreementEntityMapperTest {
                 "ended_at", at(3), "interior_photos_withdrawn_on", LocalDate.of(2026, 11, 5),
                 "exterior_photos_withdrawn_on", LocalDate.of(2026, 11, 6)));
         BrokerageAgreementEntity row = mapper.toEntity(BrokerageAgreement.load("agreement-1", "unit-1", "code-1",
-                "property-1", TransactionType.LONG_TERM_RENT, "owner-1", "lead-1", AgreementStatus.TERMINATED,
-                "creator-1", at(1), at(2), 11L,
+                "property-1", TransactionType.LONG_TERM_RENT, OwnerRef.user("owner-1"), "lead-1",
+                AgreementStatus.TERMINATED, "creator-1", at(1), at(2), 11L,
                 List.of(version(VersionStatus.EFFECTIVE, PhotoConsent.NONE, NO_FEE_STATED, FREE_OF_CHARGE, null, null,
                         null)),
                 at(3), termination,
@@ -218,6 +248,22 @@ class AgreementEntityMapperTest {
         return mapper.toEntity(BrokerageAgreement.load("agreement-1", "unit-1", "code-1", "property-1",
                 TransactionType.LONG_TERM_RENT, "owner-1", "lead-1", AgreementStatus.CANCELLED, "creator-1", at(1),
                 at(2), 11L, List.of(version)));
+    }
+
+    /** A stored row that holds these two owner columns, everything else of it in order. */
+    private BrokerageAgreementEntity ownedRow(String ownerUserIdOrNull, String ownerPartyIdOrNull) {
+        return BrokerageAgreementEntity.builder().id("agreement-1").unitId("unit-1").propertyId("property-1")
+                .transactionType(TransactionType.LONG_TERM_RENT).ownerUserId(ownerUserIdOrNull)
+                .ownerPartyId(ownerPartyIdOrNull).basisLeadId("lead-1").status(AgreementStatus.CANCELLED)
+                .createdByUserId("creator-1").createdAt(at(1)).updatedAt(at(2)).version(11L)
+                .versions(row(version(VersionStatus.CANCELLED, PhotoConsent.NONE, NO_FEE_STATED, FREE_OF_CHARGE, null,
+                        null, null)).getVersions()).build();
+    }
+
+    private static Map<String, Object> ownerColumns(BrokerageAgreementEntity row) {
+        Map<String, Object> columns = new TreeMap<>(StoredColumns.of(row));
+        columns.keySet().removeIf(column -> !column.startsWith("owner_"));
+        return columns;
     }
 
     private BrokerageAgreementEntity writtenAgain(BrokerageAgreementEntity row) {
