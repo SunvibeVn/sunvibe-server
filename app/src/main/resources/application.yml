@@ -302,6 +302,11 @@ app:
       # scripts/ops/README.md section C4.
       paper-path:
         enabled: ${PROPERTY_INTAKE_PAPER_PATH_ENABLED:false}
+      # Once a day, at 04:15 in Vietnam, the data of landlords that nobody uses ends, and a name and a phone are erased this many
+      # days after that (paper-owner spec 4.2). It runs whatever the two switches above say; "-" turns it off.
+      landlord-cleanup:
+        cron: ${PROPERTY_INTAKE_LANDLORD_CLEANUP_CRON:0 15 4 * * *}
+        keep-days: 30
     # The legacy POST /api/v1/properties: off in every environment that does not open it itself; while off it answers 404.
     # Nothing but its own tests calls it, so it stays closed.
     direct-create:

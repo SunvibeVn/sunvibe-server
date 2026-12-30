@@ -45,6 +45,11 @@ app:
     work-notice:
       # No test context meets a run it did not start
       cron: "-"
+  property:
+    intake:
+      landlord-cleanup:
+        # The same: the tests of the clean-up call it
+        cron: "-"
   brokerage:
     # Sending an agreement to its owner is on for the test suite (off by default elsewhere, brokerage-agreement BR-19).
     owner-sending:

@@ -388,6 +388,18 @@ of what went wrong.
 **In an incident.** `false` and a restart is the first step. After it nobody records new evidence, while checks,
 cancellations, withdrawals and reads go on. An intake that is on paper stays on paper, and nothing is deleted.
 
+**The nightly clean-up.** At 04:15 in Vietnam the API ends evidence whose survey no longer counts, discards landlord records
+that nobody uses, and 30 days after the end of a record or of evidence erases its name and phone.
+
+- What it erases does not come back, but from a backup of before that night.
+- Turning the paper path or the intake off does not stop it.
+- `PROPERTY_INTAKE_LANDLORD_CLEANUP_CRON=-` and a restart do. The default is back when the variable is gone and the API
+  restarted.
+- Its log lines hold counts only. `LANDLORD_CLEANUP` comes every night. `LANDLORD_CLEANUP_UNFINISHED` (WARN) says that rows
+  failed, whose errors `LANDLORD_CLEANUP_FAILED` names by class, or with `more=true` that a limit of the night was reached and
+  the rest follows the next night. `LANDLORD_CLEANUP_STOPPED` (ERROR) says that the run ended early. When one of them comes
+  three nights in a row, tell the hub.
+
 ## D. The public listing read on and off (SV-339)
 
 Two switches: the API's `LISTING_PUBLIC_READ_ENABLED` and the web app's `NEXT_PUBLIC_LISTING_PUBLIC_READ_ENABLED`, which

@@ -30,7 +30,8 @@ class ScheduledJobsArchTest {
 			"brokerage.core.infrastructure.scheduling.AgreementExpiryJob.storeDueExpiries",
 			"brokerage.core.infrastructure.scheduling.AgreementLapseJob.storeDueLapses",
 			"brokerage.core.infrastructure.scheduling.AgreementStartJob.storeDueStarts",
-			"listing.core.infrastructure.scheduling.ListingEvaluationJob.evaluate");
+			"listing.core.infrastructure.scheduling.ListingEvaluationJob.evaluate",
+			"property.core.infrastructure.scheduling.LandlordPartyCleanupJob.cleanUp");
 
 	@Test
 	void scheduledJobs_sameList() {
