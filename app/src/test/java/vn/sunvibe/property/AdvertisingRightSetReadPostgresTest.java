@@ -9,6 +9,8 @@ import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -26,12 +28,16 @@ import tools.jackson.databind.JsonNode;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
 import vn.sunvibe.brokerage.AgreementFixture;
+import vn.sunvibe.brokerage.core.application.shared.external.property.UnitBasisFacts;
+import vn.sunvibe.brokerage.core.application.shared.external.property.UnitBasisPort;
 import vn.sunvibe.brokerage.core.application.usecase.AdvertisingPair;
 import vn.sunvibe.brokerage.core.application.usecase.AdvertisingRightUseCase;
 import vn.sunvibe.brokerage.core.application.usecase.AdvertisingRightView;
 import vn.sunvibe.brokerage.core.application.usecase.AgreementStandingView;
 import vn.sunvibe.brokerage.core.application.usecase.UnfinishedAgreementView;
 import vn.sunvibe.brokerage.core.domain.model.agreement.ActivationStatement;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PaperActivationStatement;
+import vn.sunvibe.brokerage.core.domain.model.agreement.RecordingStatement;
 import vn.sunvibe.survey.PassedRevisionFixture.Passed;
 import vn.sunvibe.survey.SurveyApiTestSupport;
 
@@ -40,7 +46,8 @@ import vn.sunvibe.survey.SurveyApiTestSupport;
  * section 7, LM-16; ADR-012 decision 2, D12-13; E05-S6 spec S6-D9 to S6-D11; criteria SA-1, SA-2, G2-1, LK-2): the set
  * answer equals the detail's, costs one statement count for 1 and 250 pairs, refuses 251 before any statement, joins a
  * read-only caller or none, gives the commands' condition groups, group (ii), and the locking read's own transaction
- * check. The annotation set of {@link SetReadStatementCountPostgresTest}, so they share one context (plan E05S6-P2); the
+ * check. E05-S12 spec AN-4, AN-5, IN-5: its cost for landlords with an account, with a landlord record and with both, the
+ * parity for a record and a locked account, and an instant just before midnight. The annotation set of {@link SetReadStatementCountPostgresTest}, so they share one context (plan E05S6-P2); the
  * use case is autowired, which the arch test allows a test to do. Needs Docker.
  */
 @Import(StatementCounter.Config.class)
@@ -53,6 +60,9 @@ class AdvertisingRightSetReadPostgresTest extends IntakeApiTestBase {
 
 	@Autowired
 	private AdvertisingRightUseCase rights;
+
+	@Autowired
+	private UnitBasisPort bases;
 
 	@Autowired
 	private StatementCounter counter;
@@ -82,6 +92,11 @@ class AdvertisingRightSetReadPostgresTest extends IntakeApiTestBase {
 	}
 
 	private Chain drafted() throws Exception {
+		return drafted(completedHome());
+	}
+
+	/** A house with a completed intake for a new owner and its unit; no agreement. */
+	private Chain completedHome() throws Exception {
 		Passed passed = house(unique("Set Read Street"));
 		TestUser owner = owner();
 		owners.add(owner.userId());
@@ -90,9 +105,14 @@ class AdvertisingRightSetReadPostgresTest extends IntakeApiTestBase {
 		available(passed.leadId(), passed.spaceIds(), "VACANT");
 		String propertyId = completed(passed.leadId()).path("propertyId").asString();
 		String unit = blockOk(sale, passed.leadId()).path("readiness").path("units").path(0).path("unitId").asString();
+		return new Chain(passed.leadId(), owner, propertyId, unit, null);
+	}
+
+	/** The home with the Sale's complete draft on its unit, from today for six months. */
+	private Chain drafted(Chain home) throws Exception {
 		Map<String, Object> body = new LinkedHashMap<>();
-		body.put("leadId", passed.leadId());
-		body.put("unitId", unit);
+		body.put("leadId", home.leadId());
+		body.put("unitId", home.unitId());
 		body.put("transactionType", "LONG_TERM_RENT");
 		body.put("startDate", "2027-01-01");
 		body.put("endDate", "2027-12-31");
@@ -105,15 +125,19 @@ class AdvertisingRightSetReadPostgresTest extends IntakeApiTestBase {
 		draft.put("endDate", today().plusMonths(6).toString());
 		Result saved = api.put(sale, AGREEMENTS + "/" + id + "/draft", draft);
 		assertEquals(204, saved.status(), saved.rawBody());
-		return new Chain(passed.leadId(), owner, propertyId, unit, id);
+		return new Chain(home.leadId(), home.owner(), home.propertyId(), home.unitId(), id);
 	}
 
-	private Chain confirmed() throws Exception {
-		Chain chain = drafted();
+	private void sent(Chain chain) throws Exception {
 		Map<String, Object> send = new LinkedHashMap<>();
 		send.put("expectedDataVersion", rowVersion(chain.agreementId()));
 		Result sent = api.post(sale, AGREEMENTS + "/" + chain.agreementId() + "/draft/submission", send);
 		assertEquals(204, sent.status(), sent.rawBody());
+	}
+
+	private Chain confirmed() throws Exception {
+		Chain chain = drafted();
+		sent(chain);
 		Map<String, Object> item = new LinkedHashMap<>();
 		item.put("agreementId", chain.agreementId());
 		item.put("versionNo", 1);
@@ -143,6 +167,54 @@ class AdvertisingRightSetReadPostgresTest extends IntakeApiTestBase {
 		Result answer = activate(chain.agreementId());
 		assertEquals(204, answer.status(), answer.rawBody());
 		return chain;
+	}
+
+	/**
+	 * A home whose landlord is this record, its agreement signed on paper: version 1 awaits activation. The chain's owner
+	 * is the account that completed the intake; it owns nothing afterwards.
+	 */
+	private Chain signedByRecord(String partyId) throws Exception {
+		Chain home = completedHome();
+		paperOwners().paperResult(home.leadId(), partyId, Instant.now().minusSeconds(3600));
+		Chain chain = drafted(home);
+		sent(chain);
+		Map<String, Object> document = new LinkedHashMap<>();
+		document.put("type", "CONTRACT");
+		document.put("number", "HDMG-2026/031");
+		document.put("signedOn", today().toString());
+		document.put("ownerSignatoryName", "Tran Thi B");
+		document.put("sunvibeSignatoryName", "Nguyen Van A");
+		document.put("sunvibeSignatoryTitle", "Director");
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("statementVersion", RecordingStatement.VERSION);
+		body.put("document", document);
+		body.put("versions", List.of(Map.of("agreementId", chain.agreementId(), "versionNo", 1, "expectedDataVersion",
+				rowVersion(chain.agreementId()))));
+		Result signed = api.post(sale, AGREEMENTS + "/paper-records", body);
+		assertEquals(204, signed.status(), signed.rawBody());
+		return chain;
+	}
+
+	private Result activateOnPaper(String agreementId) throws Exception {
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("expectedDataVersion", rowVersion(agreementId));
+		body.put("versionNo", 1);
+		body.put("statementVersion", PaperActivationStatement.VERSION);
+		body.put("ownerCalledAt", Instant.now().truncatedTo(ChronoUnit.MICROS).toString());
+		return api.post(manager, AGREEMENTS + "/" + agreementId + "/activation", body);
+	}
+
+	/** The home of a new record, its agreement in effect. */
+	private Chain activatedRecord() throws Exception {
+		Chain chain = signedByRecord(paperOwners().record(recordPhone()));
+		Result answer = activateOnPaper(chain.agreementId());
+		assertEquals(204, answer.status(), answer.rawBody());
+		return chain;
+	}
+
+	/** The account can no longer sign in; it holds no staff role. */
+	private void lockOwnerOf(Chain chain) {
+		assertEquals(1, jdbc.update("update users set user_status = 'LOCK' where id = ?", chain.owner().userId()));
 	}
 
 	/** A fixture agreement on a unit of its own, ACTIVE with its version 1 EFFECTIVE over a period that holds today. */
@@ -341,8 +413,28 @@ class AdvertisingRightSetReadPostgresTest extends IntakeApiTestBase {
 				staff.owner().userId());
 	}
 
+	/**
+	 * E05-S12 spec AN-5: the same parity where nobody could sign in and yet the landlord is no staff account: a landlord
+	 * record that stopped everything, whose version is activated on paper, and an account that is locked.
+	 */
+	@Test
+	void answers_recordOrLockedLandlord_equalTheActivationRerun() throws Exception {
+		String partyId = paperOwners().record(recordPhone());
+		Chain stopped = signedByRecord(partyId);
+		paperOwners().stopAll(partyId);
+		assertParity(stopped, activateOnPaper(stopped.agreementId()));
+
+		Chain locked = confirmed();
+		lockOwnerOf(locked);
+		assertParity(locked);
+	}
+
 	private void assertParity(Chain chain) throws Exception {
-		Result refused = activate(chain.agreementId());
+		assertParity(chain, activate(chain.agreementId()));
+	}
+
+	/** The refused activation, the set answer and the locking read of the same agreement give the same groups. */
+	private void assertParity(Chain chain, Result refused) {
 		assertEquals(409, refused.status(), refused.rawBody());
 		assertEquals("AGREEMENT_NOT_ELIGIBLE", refused.body().path("code").asString(), refused.rawBody());
 		List<String> rerun = new ArrayList<>();
@@ -353,11 +445,104 @@ class AdvertisingRightSetReadPostgresTest extends IntakeApiTestBase {
 		jdbc.update("update brokerage_agreements set status = 'ACTIVE', version = version + 1 where id = ?",
 				chain.agreementId());
 
-		AdvertisingRightView answer = rights.answers(List.of(new AdvertisingPair(chain.unitId(), chain.agreementId())),
-				Instant.now()).getFirst();
+		AdvertisingPair pair = new AdvertisingPair(chain.unitId(), chain.agreementId());
+		Instant now = Instant.now();
+		AdvertisingRightView answer = rights.answers(List.of(pair), now).getFirst();
+		Optional<AdvertisingRightView> locking = inTransaction(false, () -> rights.answerUnderShareLock(pair, now));
 
 		assertFalse(rerun.isEmpty(), refused.rawBody());
 		assertEquals(rerun, answer.reasonGroups(), refused.rawBody());
+		assertEquals(Optional.of(answer), locking);
+	}
+
+	// ==================== AN-4: the cost for each kind of landlord ====================
+
+	/** The statements of E05 beside read 1 for this set (plan E05S12-P7): the units are read before. */
+	private long statementsBesideRead1(List<Chain> chains, List<String> groupsOfEach) {
+		List<UnitBasisFacts> units = bases.forUnits(chains.stream().map(Chain::unitId).toList());
+		List<AdvertisingPair> pairs = chains.stream()
+				.map(chain -> new AdvertisingPair(chain.unitId(), chain.agreementId())).toList();
+		List<AdvertisingRightView> answers = new ArrayList<>();
+
+		long statements = counter.count(() -> answers.addAll(rights.answers(pairs, units, Instant.now())));
+
+		assertEquals(chains.stream().map(chain -> chain.agreementId() + " " + groupsOfEach).toList(),
+				answers.stream().map(view -> view.agreementId() + " " + view.reasonGroups()).toList());
+		return statements;
+	}
+
+	/** AN-4: three statements for the agreements and two for the owners, for one record's home and for three. */
+	@Test
+	void answers_recordHomes_sameCountNoAccountRead() throws Exception {
+		List<Chain> homes = List.of(activatedRecord(), activatedRecord(), activatedRecord());
+
+		long forOne = statementsBesideRead1(homes.subList(0, 1), List.of());
+		long forThree = statementsBesideRead1(homes, List.of());
+
+		assertEquals(List.of(5L, 5L), List.of(forOne, forThree));
+	}
+
+	/** AN-4: with an account in the set, one read of its standing and one of its roles, whatever the count of each kind. */
+	@Test
+	void answers_mixedLandlords_sameCount() throws Exception {
+		List<Chain> homes = List.of(activatedRecord(), activated(), activatedRecord(), activated());
+
+		long oneOfEach = statementsBesideRead1(homes.subList(0, 2), List.of());
+		long twoOfEach = statementsBesideRead1(homes, List.of());
+
+		assertEquals(List.of(7L, 7L), List.of(oneOfEach, twoOfEach));
+	}
+
+	/**
+	 * AN-4: a set in which nobody may sign in costs the same seven as one landlord who may, so its roles are read all the
+	 * same: they say whether an account is staff. Each home is off for its dead proof, not for its owner.
+	 */
+	@Test
+	void answers_nobodyMaySignIn_oneMorePerAccountRead() throws Exception {
+		List<Chain> homes = List.of(activated(), activated(), activated());
+
+		long mayStillSignIn = statementsBesideRead1(homes.subList(0, 1), List.of());
+		homes.forEach(this::lockOwnerOf);
+		long oneLocked = statementsBesideRead1(homes.subList(0, 1), List.of("BASIS", "PROPERTY"));
+		long threeLocked = statementsBesideRead1(homes, List.of("BASIS", "PROPERTY"));
+
+		assertEquals(List.of(7L, 7L, 7L), List.of(mayStillSignIn, oneLocked, threeLocked));
+	}
+
+	// ==================== IN-5: a request over midnight ====================
+
+	/**
+	 * IN-5, S12-D11: the last microsecond of yesterday in Vietnam with property's rows of today, as a request over midnight
+	 * asks. A version activated ahead that starts today is off, and on when the same is asked now; an agreement in effect
+	 * for thirty days whose home gets a second owner from today is off for its owner.
+	 */
+	@Test
+	void answers_instantBeforeMidnight_hidesWhatTodayChanged() throws Exception {
+		Instant yesterday = today().atStartOfDay(ZoneId.of("Asia/Ho_Chi_Minh")).toInstant().minus(1, ChronoUnit.MICROS);
+		Chain startsToday = activated();
+		// as an activation ahead leaves it: the read moves it to its start, and no store has written that yet
+		jdbc.update("update brokerage_agreement_versions set status = 'ACTIVATED' where agreement_id = ?",
+				startsToday.agreementId());
+		Chain secondOwner = activated();
+		jdbc.update("update brokerage_agreement_versions set start_date = ? where agreement_id = ?",
+				Date.valueOf(today().minusDays(30)), secondOwner.agreementId());
+		List<AdvertisingPair> pairs = List.of(new AdvertisingPair(startsToday.unitId(), startsToday.agreementId()),
+				new AdvertisingPair(secondOwner.unitId(), secondOwner.agreementId()));
+
+		List<AdvertisingRightView> before = rights.answers(pairs, yesterday);
+		jdbc.update("insert into property_ownerships (id, property_id, user_id, relation_type, verification_state, valid_from,"
+				+ " valid_to, created_at) values (?, ?, ?, 'CO_OWNER', 'UNVERIFIED', ?, null, ?)", ids.generateId(),
+				secondOwner.propertyId(), ids.generateId(), today(), Timestamp.from(Instant.now()));
+		List<AdvertisingRightView> yesterdays = rights.answers(pairs, yesterday);
+		List<AdvertisingRightView> todays = rights.answers(pairs, Instant.now());
+
+		assertEquals(List.of("false [NOT_STARTED]", "true []"), allowedAndGroups(before));
+		assertEquals(List.of("false [NOT_STARTED]", "false [OWNER]"), allowedAndGroups(yesterdays));
+		assertEquals(List.of("true []", "false [OWNER]"), allowedAndGroups(todays));
+	}
+
+	private static List<String> allowedAndGroups(List<AdvertisingRightView> views) {
+		return views.stream().map(view -> view.allowed() + " " + view.reasonGroups()).toList();
 	}
 
 	// ==================== G2-1: group (ii) ====================

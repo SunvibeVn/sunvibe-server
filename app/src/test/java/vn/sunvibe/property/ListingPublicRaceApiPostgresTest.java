@@ -3,6 +3,7 @@ package vn.sunvibe.property;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Future;
@@ -106,6 +107,34 @@ class ListingPublicRaceApiPostgresTest extends ListingPublicReadApiTestBase {
 		answers.add("eligible again " + publicRead(code).status());
 
 		assertEquals(List.of("eligible 200", "locked 404", "unlocked, proof dead 404", "eligible again 200"), answers);
+	}
+
+	/**
+	 * E05-S12 spec AN-1 (brokerage-agreement BR-13, BR-15): the landlord, who is a landlord record, stops everything: the
+	 * listing is hidden at the next read. It stays hidden while the record is only in use again and while new evidence is
+	 * accepted but not yet on the home's result; with the restored result it is shown again.
+	 */
+	@Test
+	void publicRead_landlordRecordStopped_notFoundThenShownAgain() throws Exception {
+		RecordHome home = recordHomeActivated();
+		String leadId = home.chain().leadId();
+		String intakeId = jdbc.queryForObject("select id from inventory_intakes where lead_id = ? and status = 'COMPLETED'",
+				String.class, leadId);
+		String code = publicCodeOf(liveListing(home.chain()).listingId());
+
+		List<String> answers = new ArrayList<>();
+		answers.add("in effect " + publicRead(code).status());
+		paperOwners().stopAll(home.partyId());
+		answers.add("stopped " + publicRead(code).status());
+		paperOwners().active(home.partyId());
+		answers.add("in use again " + publicRead(code).status());
+		paperOwners().accepted(intakeId, home.partyId(), Instant.now());
+		answers.add("evidence accepted " + publicRead(code).status());
+		paperOwners().paperResult(leadId, home.partyId(), Instant.now());
+		answers.add("result restored " + publicRead(code).status());
+
+		assertEquals(List.of("in effect 200", "stopped 404", "in use again 404", "evidence accepted 404",
+				"result restored 200"), answers);
 	}
 
 	/**

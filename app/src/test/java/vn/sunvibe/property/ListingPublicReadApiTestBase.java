@@ -53,7 +53,12 @@ abstract class ListingPublicReadApiTestBase extends ListingPublicationApiTestBas
 
 	/** A listing whose revision 1 the assigned Sale put live while every condition holds: visible now. */
 	Drafting liveListing() throws Exception {
-		Drafting drafting = waitingApproval();
+		return liveListing(inEffect());
+	}
+
+	/** {@link #liveListing()} under the agreement of this chain, which is in effect. */
+	Drafting liveListing(Chain chain) throws Exception {
+		Drafting drafting = waitingApproval(chain);
 		putLiveOk(drafting.listingId());
 		return drafting;
 	}
