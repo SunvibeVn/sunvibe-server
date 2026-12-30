@@ -198,11 +198,15 @@ class WorkedLeadApiPostgresTest extends OldConfirmationApiTestBase {
 		assertEquals(before, proofRow(proofId));
 	}
 
-	/** No path of the check of evidence on paper. */
 	private void assertChecksNoPaper(TestUser caller, String leadId) throws Exception {
+		assertChecksNoPaper(caller, leadId, "OWNER_CHECK_NOT_ALLOWED");
+	}
+
+	/** No path of the check of evidence on paper; the manager reads the context. */
+	private void assertChecksNoPaper(TestUser caller, String leadId, String code) throws Exception {
 		String proofId = latestEvidence(leadId);
 		for (Map.Entry<String, CheckCall> path : checkPaths().entrySet()) {
-			Result answer = assertNothingStored(403, "OWNER_CHECK_NOT_ALLOWED", leadId, () -> path.getValue().send(caller, leadId, proofId));
+			Result answer = assertNothingStored(403, code, leadId, () -> path.getValue().send(caller, leadId, proofId));
 			assertFalse(answer.rawBody().contains(NAME), path.getKey());
 		}
 		SurveyApiTestSupport.ok(checkContext(manager, leadId));
@@ -315,6 +319,23 @@ class WorkedLeadApiPostgresTest extends OldConfirmationApiTestBase {
 		readyToLink(linked, home.propertyId());
 		completed(linked.leadId());
 		return home;
+	}
+
+	/** Two leads are one home, and one side waits for the other: nobody who ever confirmed the first side checks the one that waits. */
+	@Test
+	void check_byWhoConfirmedTheFirstSide_403() throws Exception {
+		TestUser account = owner();
+		List<String> waiting = new ArrayList<>();
+		for (Passed first : List.of(ofAccount("First Side Stands", account, true), confirmedBefore("First Side Before", account))) {
+			Passed behind = confirmedBefore("First Side Behind", owner());
+			paperOwners().pairDecided(intakeId(behind.leadId()), intakeId(first.leadId()));
+			waiting.add(behind.leadId());
+		}
+		TestUser checker = joins(account, "SALES_MANAGER");
+
+		for (String lead : waiting) {
+			assertChecksNoPaper(checker, lead, "CASE_NOT_ALLOWED");
+		}
 	}
 
 	@Test
