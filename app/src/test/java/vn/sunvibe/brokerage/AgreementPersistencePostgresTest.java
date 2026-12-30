@@ -1048,6 +1048,20 @@ class AgreementPersistencePostgresTest {
 		assertEquals(List.of(), tx(() -> agreements.sentToOwner(ids.generateId(), 10)));
 	}
 
+	/** E05-S12 spec S12-D9 (RE-6): an account finds agreements of accounts only, also when the two ids are equal. */
+	@Test
+	void sentToOwner_recordsAgreement_leftOut() {
+		String owner = ids.generateId();
+		String sent = sentFixture(owner, now().minus(2, ChronoUnit.MINUTES));
+		String ofRecord = sentFixture(owner, now().minus(1, ChronoUnit.MINUTES));
+		jdbc.update("UPDATE brokerage_agreements SET owner_user_id = NULL, owner_party_id = ? WHERE id = ?", owner,
+				ofRecord);
+
+		List<BrokerageAgreement> found = tx(() -> agreements.sentToOwner(owner, 10));
+
+		assertEquals(List.of(sent), found.stream().map(BrokerageAgreement::getId).toList());
+	}
+
 	/**
 	 * E05-S5 spec S5-D8: the job's selection. The due rows are written and read inside one transaction that rolls back,
 	 * so the lapse job of this context never sees them; the bound lies years back, where no other row is.
