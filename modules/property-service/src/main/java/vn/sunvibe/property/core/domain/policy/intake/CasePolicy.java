@@ -117,7 +117,7 @@ public final class CasePolicy {
         if (winner.completed()) {
             return byOwner(facts);
         }
-        return winner.live() ? Reading.WAITING : Reading.RELEASED;
+        return winner.live() || CaseOwnerAnswerPolicy.waitsForNewCheck(facts) ? Reading.WAITING : Reading.RELEASED;
     }
 
     /**

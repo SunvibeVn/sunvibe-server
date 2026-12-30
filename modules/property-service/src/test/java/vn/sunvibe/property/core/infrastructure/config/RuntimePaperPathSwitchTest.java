@@ -21,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** The switch of the paper path as an environment sets it (property-create paper-owner spec 4.8, 14; plan P4-D16). */
+/** The switch of the paper path as an environment sets it (property-create paper-owner spec 4.8, 13.1). */
 class RuntimePaperPathSwitchTest {
 
     private static final String PAPER = "app.property.intake.paper-path.enabled";
@@ -69,22 +69,21 @@ class RuntimePaperPathSwitchTest {
         assertFalse(on("dev", PAPER + "=true", INTAKE + "=false"));
     }
 
+    /** The environment that sets both turns it on, and no other one. */
     @Test
-    void profile_onlyDevTestLan() {
-        for (String closed : List.of("", "prod", "prod,dev", "staging-local", "dev,staging-local")) {
-            assertFalse(on(closed, PAPER + "=true", INTAKE + "=true"), "profiles: " + closed);
-        }
-        for (String open : List.of("dev", "test", "lan", "dev,lan")) {
-            assertTrue(on(open, PAPER + "=true", INTAKE + "=true"), "profiles: " + open);
-            assertFalse(on(open, PAPER + "=false", INTAKE + "=true"), "profiles: " + open);
+    void on_anyProfile_followsTheTwoSettings() {
+        for (String profiles : List.of("", "prod", "staging-local", "dev", "lan")) {
+            for (boolean paper : new boolean[] {true, false}) {
+                for (boolean intake : new boolean[] {true, false}) {
+                    assertEquals(paper && intake, on(profiles, PAPER + "=" + paper, INTAKE + "=" + intake),
+                            "profiles: " + profiles + ", paper path: " + paper + ", intake: " + intake);
+                }
+            }
         }
     }
 
     @Test
     void askedButOff_oneWarning() {
-        on("prod", PAPER + "=true", INTAKE + "=true");
-        assertWarnedOnce("development profiles only");
-
         on("dev", PAPER + "=true");
         assertWarnedOnce(INTAKE);
 

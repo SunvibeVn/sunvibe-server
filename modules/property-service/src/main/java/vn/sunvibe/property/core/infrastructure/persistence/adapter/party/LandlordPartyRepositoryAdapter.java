@@ -66,6 +66,20 @@ public class LandlordPartyRepositoryAdapter implements LandlordPartyDomainReposi
                 or released.type = 'PHONE_RELEASED' and released.occurred_at >= latest.occurred_at)
             where latest.type = 'LEAD_PHONE_DROPPED'
             """;
+    /** The first two conditions are those of idx_landlord_parties_unchecked. */
+    private static final String UNUSED = """
+            select r.id from landlord_parties r
+            where r.checked_at is null and r.discarded_at is null and r.recheck_since is null and r.id > ?
+                and not exists (select 1 from inventory_owner_proofs p where p.party_id = r.id
+                    and (p.withdrawn_at is null and p.voided_at is null or p.owner_check = 'DONE' and p.cancelled_at is null))
+            order by r.id limit ?
+            """;
+    /** All but the time and the id is spelled as in idx_landlord_parties_to_forget. */
+    private static final String TO_FORGET = """
+            select id from landlord_parties
+            where discarded_at is not null and (full_name is not null or phone is not null) and discarded_at <= ? and id > ?
+            order by id limit ?
+            """;
     private static final Set<LandlordPartyHistoryType> CONTACT_ACTS = Set.of(LandlordPartyHistoryType.CONTACT_CHANGED,
             LandlordPartyHistoryType.PHONE_RELEASED, LandlordPartyHistoryType.EVIDENCE_CORRECTED);
     private static final Set<LandlordPartyHistoryType> CONTACT_CHANGES = Set.of(LandlordPartyHistoryType.CONTACT_CHANGED,
@@ -97,6 +111,12 @@ public class LandlordPartyRepositoryAdapter implements LandlordPartyDomainReposi
     }
 
     @Override
+    public List<LandlordParty> findByIds(Collection<LandlordPartyId> ids) {
+        return ids.isEmpty() ? List.of() : jpaRepository.findAllById(ids.stream().map(LandlordPartyId::getValue).distinct().toList())
+                .stream().map(this::read).toList();
+    }
+
+    @Override
     public List<LandlordStandingFacts> findStandings(Collection<LandlordPartyId> ids) {
         return ids.isEmpty() ? List.of()
                 : jpaRepository.findStandings(ids.stream().map(LandlordPartyId::getValue).distinct().toList());
@@ -105,6 +125,11 @@ public class LandlordPartyRepositoryAdapter implements LandlordPartyDomainReposi
     @Override
     public Optional<LandlordParty> lockById(LandlordPartyId id) {
         return jpaRepository.lockForUpdate(id.getValue()).flatMap(jpaRepository::findById).map(this::read);
+    }
+
+    @Override
+    public Optional<LandlordParty> tryLockById(LandlordPartyId id) {
+        return jpaRepository.tryLockForUpdate(id.getValue()).flatMap(jpaRepository::findById).map(this::read);
     }
 
     @Override
@@ -213,6 +238,16 @@ public class LandlordPartyRepositoryAdapter implements LandlordPartyDomainReposi
     @Override
     public Optional<Instant> lastRecheckAt(LandlordPartyId id) {
         return historyJpaRepository.findLatestOfTypes(id.getValue(), FINISHED_RECHECKS);
+    }
+
+    @Override
+    public List<String> findUnused(String afterId, int limit) {
+        return jdbc.queryForList(UNUSED, String.class, afterId, limit);
+    }
+
+    @Override
+    public List<String> findToForget(Instant discardedBy, String afterId, int limit) {
+        return jdbc.queryForList(TO_FORGET, String.class, Timestamp.from(discardedBy), afterId, limit);
     }
 
     private LandlordParty read(LandlordPartyEntity entity) {

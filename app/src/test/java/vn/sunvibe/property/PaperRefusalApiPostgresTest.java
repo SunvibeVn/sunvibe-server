@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -206,6 +207,20 @@ class PaperRefusalApiPostgresTest extends LandlordApiTestBase {
 		paperOwners().phone(partyOf(lead), recordPhone());
 
 		SurveyApiTestSupport.ok(refusePaper(manager, lead, refusal(context, "PHONE_OUTDATED")));
+	}
+
+	/** Of a typed phone that the daily clean-up erased, nobody can say that it is no longer the record's (paper-owner spec 4.4). */
+	@Test
+	void refuse_phoneOutdated_typedPhoneErased_refused() throws Exception {
+		String lead = waiting("Refuse Outdated Erased");
+		paperOwners().stopAll(partyOf(lead));
+		assertEquals(1, jdbc.update("update inventory_owner_proofs set name_on_document = null, typed_phone = null, typed_cleared_at = ?"
+				+ " where id = ?", Timestamp.from(Instant.now()), proofInForce(lead)));
+		JsonNode context = checkContextOk(manager, lead);
+
+		assertNotRefused(400, "PAPER_CHECK_INCOMPLETE", lead, refusal(context, "PHONE_OUTDATED"), "reason");
+
+		SurveyApiTestSupport.ok(refusePaper(manager, lead, refusal(context, "OUT_OF_SCOPE")));
 	}
 
 	/** Nobody else uses this landlord, so the number is free for whoever types it right. */

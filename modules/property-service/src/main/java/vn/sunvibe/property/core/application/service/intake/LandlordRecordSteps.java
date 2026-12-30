@@ -108,14 +108,35 @@ public class LandlordRecordSteps {
     /**
      * Frees the phone of every record of these that is not in use and that no evidence in force names (BR-23). The last step
      * of a command, after its last proof is written.
+     *
+     * @param leadIdOrNull      null with the user when nobody did it, but the daily clean-up
+     * @param actorUserIdOrNull as the lead
+     * @return how many it was
      */
-    void discardUnused(Collection<String> touchedPartyIds, String leadId, String actorUserId, Instant now) {
+    int discardUnused(Collection<String> touchedPartyIds, String leadIdOrNull, String actorUserIdOrNull, Instant now) {
+        int discarded = 0;
         for (LandlordParty party : lock(touchedPartyIds, null).values()) {
-            if (party.getDiscardedAt() == null && !checks.used(party) && !proofs.inForceNames(party.getId().getValue(), null)) {
-                parties.update(party.discarded(now));
-                record(party.getId(), LandlordPartyHistoryType.DISCARDED, leadId, actorUserId, now);
+            if (discardIfUnused(party, leadIdOrNull, actorUserIdOrNull, now)) {
+                discarded++;
             }
         }
+        return discarded;
+    }
+
+    /** {@link #discardUnused} for one record under its lock; whether evidence names it is asked after that lock. */
+    boolean discardIfUnused(LandlordParty party, String leadIdOrNull, String actorUserIdOrNull, Instant now) {
+        if (party.getDiscardedAt() != null || checks.used(party) || proofs.inForceNames(party.getId().getValue(), null)) {
+            return false;
+        }
+        parties.update(party.discarded(now));
+        record(party.getId(), LandlordPartyHistoryType.DISCARDED, leadIdOrNull, actorUserIdOrNull, now);
+        return true;
+    }
+
+    /** The name and the phone of this locked record, which was discarded long enough ago, are erased (BR-23). */
+    void forget(LandlordParty party, Instant now) {
+        parties.update(party.forgotten(now));
+        record(party.getId(), LandlordPartyHistoryType.FORGOTTEN, null, null, now);
     }
 
     /** Holds these records until the end of the transaction, in the order of their ids. */
@@ -264,9 +285,10 @@ public class LandlordRecordSteps {
         return created;
     }
 
-    private void record(LandlordPartyId id, LandlordPartyHistoryType type, String leadId, String actorUserId, Instant now) {
-        parties.recordHistory(new LandlordPartyHistoryEntry(snowflakeGenerator.generateId(), id, type, actorUserId, leadId, null,
-                null, null, null, now));
+    private void record(LandlordPartyId id, LandlordPartyHistoryType type, String leadIdOrNull, String actorUserIdOrNull,
+                        Instant now) {
+        parties.recordHistory(new LandlordPartyHistoryEntry(snowflakeGenerator.generateId(), id, type, actorUserIdOrNull,
+                leadIdOrNull, null, null, null, null, now));
     }
 
     private boolean ofThisEvidenceOnly(LandlordParty party, OwnerProof evidence) {
