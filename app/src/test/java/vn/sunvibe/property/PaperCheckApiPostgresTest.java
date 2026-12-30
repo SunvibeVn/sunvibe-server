@@ -188,6 +188,24 @@ class PaperCheckApiPostgresTest extends LandlordApiTestBase {
 		return proof;
 	}
 
+	/** A discarded record keeps its phone for a while, and the same phone given again makes another record. */
+	@Test
+	void context_samePhoneGivenAgain_countsOnce() throws Exception {
+		String phone = recordPhone();
+		String lead = selectedHouse("Context Phone Again").leadId();
+		PaperOwnerFixture paper = paperOwners();
+		String first = paper.record(phone);
+		paper.cancel(paper.accepted(intakeId(lead), first, Instant.now().minusSeconds(7200)), Instant.now().minusSeconds(3600));
+		assertEquals(1, jdbc.update("update landlord_parties set checked_at = null, discarded_at = ? where id = ?",
+				Timestamp.from(Instant.now()), first));
+		paper.accepted(intakeId(lead), paper.record(phone), Instant.now().minusSeconds(1800));
+
+		Map<String, Long> signals = signals(lead);
+
+		assertEquals(2L, signals.get("evidencesOnLead"));
+		assertEquals(1L, signals.get("numbersOnLead"));
+	}
+
 	@Test
 	void context_signals() throws Exception {
 		String phone = recordPhone();

@@ -56,7 +56,8 @@ public class StaffPaperCheckController {
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "OWNER_CHECK_NOT_ALLOWED: the caller worked on this lead or its"
-                    + " evidence, or the caller is no SALES_MANAGER or ADMIN",
+                    + " evidence; CASE_NOT_ALLOWED: the lead waits behind another one in a decided"
+                    + " case, and the caller worked on that one or its evidence; or the caller is no SALES_MANAGER or ADMIN",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "404", description = "The lead does not exist or is not visible, the intake is off, or proofId"
                     + " names no evidence of this lead that waits or was accepted and not cancelled",
@@ -83,7 +84,8 @@ public class StaffPaperCheckController {
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "OWNER_CHECK_NOT_ALLOWED: the caller worked on this lead or its"
-                    + " evidence, or the caller is no SALES_MANAGER or ADMIN",
+                    + " evidence; CASE_NOT_ALLOWED: the lead waits behind another one in a decided"
+                    + " case, and the caller worked on that one or its evidence; or the caller is no SALES_MANAGER or ADMIN",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "404", description = "The lead or its evidence does not exist or is not visible, or the"
                     + " intake is off",
@@ -111,7 +113,9 @@ public class StaffPaperCheckController {
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "OWNER_CHECK_NOT_ALLOWED: the caller worked on this lead or its"
-                    + " evidence, or has refused here before with a reason that counts; or the caller is no SALES_MANAGER or ADMIN",
+                    + " evidence, or has refused here before with a reason that counts;"
+                    + " CASE_NOT_ALLOWED: the lead waits behind another one in a decided case, and the caller worked on that one or"
+                    + " its evidence; or the caller is no SALES_MANAGER or ADMIN",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "404", description = "The lead or its evidence does not exist or is not visible, or the"
                     + " intake is off",

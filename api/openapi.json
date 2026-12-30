@@ -13273,7 +13273,7 @@
                 }
               }
             },
-            "description" : "OWNER_CHECK_NOT_ALLOWED: the caller worked on this lead or its evidence, or the caller is no SALES_MANAGER or ADMIN"
+            "description" : "OWNER_CHECK_NOT_ALLOWED: the caller worked on this lead or its evidence; CASE_NOT_ALLOWED: the lead waits behind another one in a decided case, and the caller worked on that one or its evidence; or the caller is no SALES_MANAGER or ADMIN"
           },
           "404" : {
             "content" : {
@@ -13390,7 +13390,7 @@
                 }
               }
             },
-            "description" : "OWNER_CHECK_NOT_ALLOWED: the caller worked on this lead or its evidence, or the caller is no SALES_MANAGER or ADMIN"
+            "description" : "OWNER_CHECK_NOT_ALLOWED: the caller worked on this lead or its evidence; CASE_NOT_ALLOWED: the lead waits behind another one in a decided case, and the caller worked on that one or its evidence; or the caller is no SALES_MANAGER or ADMIN"
           },
           "404" : {
             "content" : {
@@ -13599,7 +13599,7 @@
                 }
               }
             },
-            "description" : "OWNER_CHECK_NOT_ALLOWED: the caller worked on this lead or its evidence, or has refused here before with a reason that counts; or the caller is no SALES_MANAGER or ADMIN"
+            "description" : "OWNER_CHECK_NOT_ALLOWED: the caller worked on this lead or its evidence, or has refused here before with a reason that counts; CASE_NOT_ALLOWED: the lead waits behind another one in a decided case, and the caller worked on that one or its evidence; or the caller is no SALES_MANAGER or ADMIN"
           },
           "404" : {
             "content" : {
@@ -32432,7 +32432,8 @@
           },
           "numbersOnLead" : {
             "type" : "integer",
-            "format" : "int64"
+            "format" : "int64",
+            "description" : "How many different landlord's phones the evidence recorded on this lead had, as far as is still known: evidence whose typed phone is gone counts by the phone of its landlord record, and a record whose own phone was erased counts as one more, also when the same phone was given again"
           },
           "otherIntakesWithFileReference" : {
             "type" : "integer",

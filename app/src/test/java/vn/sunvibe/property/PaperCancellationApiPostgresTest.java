@@ -373,8 +373,10 @@ class PaperCancellationApiPostgresTest extends LandlordApiTestBase {
 		String candidate = checked("Cancel Side Candidate", recordPhone());
 		decidedCase(rival, null, candidate, "SAME_ASSET");
 		for (String lead : List.of(onProperty, named, candidate)) {
+			// The candidate waits for an intake that has no result, so its check context is closed to the worker too
+			TestUser reader = lead.equals(candidate) ? manager : worker;
 			assertNothingStored(403, "CASE_NOT_ALLOWED", lead,
-					() -> cancelPaper(worker, lead, cancellation(checkContextOk(worker, lead))));
+					() -> cancelPaper(worker, lead, cancellation(checkContextOk(reader, lead))));
 			assertEquals(1, accessRows(lead, DENIED));
 			paperCancelled(manager, lead);
 		}

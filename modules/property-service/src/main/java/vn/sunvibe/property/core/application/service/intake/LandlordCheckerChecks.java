@@ -9,6 +9,7 @@ import vn.sunvibe.property.core.application.shared.external.survey.SourceVisitor
 import vn.sunvibe.property.core.application.usecase.intake.IntakeActor;
 import vn.sunvibe.property.core.domain.model.intake.CaseOutcome;
 import vn.sunvibe.property.core.domain.model.intake.DuplicateCase;
+import vn.sunvibe.property.core.domain.model.intake.IntakeStatus;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
 import vn.sunvibe.property.core.domain.model.intake.OwnerCheckState;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
@@ -16,6 +17,7 @@ import vn.sunvibe.property.core.domain.model.intake.PaperEvidence;
 import vn.sunvibe.property.core.domain.model.party.LandlordParty;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
 import vn.sunvibe.property.core.domain.policy.intake.CaseOwnerAnswerPolicy;
+import vn.sunvibe.property.core.domain.policy.intake.CasePolicy;
 import vn.sunvibe.property.core.domain.policy.intake.OwnerCheckerPolicy;
 import vn.sunvibe.property.core.domain.policy.intake.SurveyedPlacePolicy;
 import vn.sunvibe.property.core.domain.policy.party.LandlordCheckerPolicy;
@@ -35,6 +37,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -92,17 +95,78 @@ class LandlordCheckerChecks {
         Set<String> leadIds = Stream.concat(Stream.of(leadId), ofRecord.stream()
                 .filter(proof -> proof.getOwnerCheck() == OwnerCheckState.DONE)
                 .map(proof -> proof.getBinding().leadId())).collect(Collectors.toSet());
-        Map<String, IntakeLead> facts = leads.systemFacts(leadIds);
-        Optional<List<OwnerCheckerPolicy.Work>> works = work.ofEach(facts.values());
-        Set<String> visitors = facts.keySet().containsAll(leadIds) && works.isPresent()
-                ? visitorsOrNull(intakes.findByLeadIds(leadIds)) : null;
+        Workers workers = workersOf(leadIds);
         Set<String> waiting = ofRecord.stream().filter(OwnerProof::waitsForCheck)
                 .map(proof -> proof.evidenceOrNull().recordedByUserId()).collect(Collectors.toSet());
         Set<String> typers = Stream.of(party.getNameByUserId(), party.getPhoneByUserId(), party.getPendingNameByUserId(),
                 party.getPendingPhoneByUserId()).filter(Objects::nonNull).collect(Collectors.toSet());
         Set<String> sinceTheMark = party.getRecheckSince() == null ? Set.of()
                 : parties.contactActorsSince(party.getId(), party.getRecheckSince());
-        return new RecordFacts(works.orElse(List.of()), visitors, waiting, party.getCreatedByUserId(), typers, sinceTheMark);
+        return new RecordFacts(workers.works(), workers.visitorsOrNull(), waiting, party.getCreatedByUserId(), typers, sinceTheMark);
+    }
+
+    /** @param visitorsOrNull null when a lead or a survey has no answer, and then nobody knows who worked there */
+    private record Workers(List<OwnerCheckerPolicy.Work> works, Set<String> visitorsOrNull) {
+
+        boolean mayHaveWorked(String userId) {
+            return visitorsOrNull == null || visitorsOrNull.contains(userId)
+                    || works.stream().anyMatch(item -> OwnerCheckerPolicy.hasWorked(userId, item));
+        }
+    }
+
+    /** Who worked on any of these leads, or visited for a survey of theirs. */
+    private Workers workersOf(Set<String> leadIds) {
+        Map<String, IntakeLead> facts = leads.systemFacts(leadIds);
+        Optional<List<OwnerCheckerPolicy.Work>> works = work.ofEach(facts.values());
+        Set<String> visitors = facts.keySet().containsAll(leadIds) && works.isPresent()
+                ? visitorsOrNull(intakes.findByLeadIds(leadIds)) : null;
+        return new Workers(works.orElse(List.of()), visitors);
+    }
+
+    /**
+     * Whether somebody may check evidence of a lead that waits behind another one (property-create PL-47): wherever a manager ruled
+     * that an intake of the lead waits for one that has no result yet, they had no part in either side, whether the first one is
+     * still there or gone. It goes by the lead, so a new selection or survey brings nobody back. True when no such pair is there.
+     *
+     * @param rowsOfLead every intake of the lead
+     */
+    boolean independentOfFirstSides(IntakeActor actor, List<InventoryIntake> rowsOfLead) {
+        Map<String, InventoryIntake> ofLead = rowsOfLead.stream()
+                .collect(Collectors.toMap(InventoryIntake::getId, Function.identity()));
+        List<DuplicateCase> pairs = cases.findForIntakes(ofLead.keySet()).stream()
+                .filter(item -> !item.onProperty() && item.decidedAs(CaseOutcome.SAME_ASSET)
+                        && ofLead.containsKey(CasePolicy.waitingIntake(item))).toList();
+        Map<String, String> leadsOfOpen = intakes.findByIds(pairs.stream().map(DuplicateCase::getProceedingIntakeId)
+                        .collect(Collectors.toSet())).stream().filter(row -> row.getStatus() != IntakeStatus.COMPLETED)
+                .collect(Collectors.toMap(InventoryIntake::getId, InventoryIntake::getLeadId));
+        Set<String> waiting = pairs.stream().filter(item -> leadsOfOpen.containsKey(item.getProceedingIntakeId()))
+                .map(CasePolicy::waitingIntake).collect(Collectors.toSet());
+        return waiting.isEmpty() || actor.checkerRole()
+                && waiting.stream().map(ofLead::get).allMatch(row -> independentOfSide(actor, row))
+                && neverHadAPart(actor.userId(), Set.copyOf(leadsOfOpen.values()));
+    }
+
+    /**
+     * They had no part in these leads or in any evidence on paper that was ever recorded there: once the evidence of a side has
+     * ended, what stands or was accepted says too little of who made it. They are read as sets, however many they are.
+     */
+    private boolean neverHadAPart(String userId, Set<String> leadIds) {
+        if (workersOf(leadIds).mayHaveWorked(userId)) {
+            return false;
+        }
+        SetRead<String, List<OwnerProof>> evidence = new SetRead<>(ids -> proofs.findByLeadIds(ids).stream()
+                .collect(Collectors.groupingBy(proof -> proof.getBinding().leadId())));
+        leadIds.forEach(evidence::name);
+        List<OwnerProof> paper = leadIds.stream().flatMap(leadId -> evidence.find(leadId).stream()).flatMap(List::stream)
+                .filter(OwnerProof::isPaper).toList();
+        return paper.stream().noneMatch(proof -> userId.equals(proof.evidenceOrNull().recordedByUserId()))
+                && parties.findByIds(paper.stream().map(proof -> LandlordPartyId.of(proof.owner().id())).collect(Collectors.toSet()))
+                .stream().noneMatch(party -> madeOrTyped(userId, party));
+    }
+
+    private static boolean madeOrTyped(String userId, LandlordParty party) {
+        return LandlordCheckerPolicy.madeOrTyped(userId, party.getCreatedByUserId(), party.getCheckedAt() != null,
+                party.getNameByUserId(), party.getPhoneByUserId());
     }
 
     /**
@@ -122,8 +186,7 @@ class LandlordCheckerChecks {
     boolean independentForAnswer(IntakeActor actor, DuplicateCase item) {
         return actor.checkerRole() && independentOfSides(actor, item) && storedRecords(item).stream()
                 .map(record -> parties.findById(LandlordPartyId.of(record)).orElseThrow())
-                .noneMatch(party -> LandlordCheckerPolicy.madeOrTyped(actor.userId(), party.getCreatedByUserId(),
-                        party.getCheckedAt() != null, party.getNameByUserId(), party.getPhoneByUserId()));
+                .noneMatch(party -> madeOrTyped(actor.userId(), party));
     }
 
     /** The landlord records that {@link #independentForAnswer} reads. */

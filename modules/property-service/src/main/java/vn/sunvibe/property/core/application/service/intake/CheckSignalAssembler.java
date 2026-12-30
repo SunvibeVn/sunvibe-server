@@ -14,6 +14,7 @@ import vn.sunvibe.property.core.domain.model.intake.PaperEvidence;
 import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 import vn.sunvibe.property.core.domain.model.party.LandlordParty;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
+import vn.sunvibe.property.core.domain.model.party.LandlordStandingFacts;
 import vn.sunvibe.property.core.domain.repository.IntakeTrailDomainRepository;
 import vn.sunvibe.property.core.domain.repository.LandlordPartyDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
@@ -104,15 +105,15 @@ class CheckSignalAssembler {
     }
 
     /**
-     * The typed phones that are still kept, and for evidence whose own is gone the record it became, unless that record has one
-     * of those phones.
+     * The different phones that are still known: the typed ones, and for evidence whose own is gone that of the record it became.
+     * A record without a phone any more stands for one of its own.
      */
     private long numbers(List<PaperEvidence> onLead) {
-        Set<String> typed = onLead.stream().map(PaperEvidence::typedPhoneOrNull).filter(Objects::nonNull)
-                .collect(Collectors.toSet());
         List<LandlordPartyId> withoutTyped = onLead.stream().filter(item -> item.typedPhoneOrNull() == null)
                 .map(PaperEvidence::partyId).distinct().map(LandlordPartyId::of).toList();
-        return typed.size() + parties.findStandings(withoutTyped).stream()
-                .filter(record -> record.phoneOrNull() == null || !typed.contains(record.phoneOrNull())).count();
+        List<LandlordStandingFacts> records = parties.findStandings(withoutTyped);
+        long known = Stream.concat(onLead.stream().map(PaperEvidence::typedPhoneOrNull),
+                records.stream().map(LandlordStandingFacts::phoneOrNull)).filter(Objects::nonNull).distinct().count();
+        return known + records.stream().filter(record -> record.phoneOrNull() == null).count();
     }
 }

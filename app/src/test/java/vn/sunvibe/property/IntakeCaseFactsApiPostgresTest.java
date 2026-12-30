@@ -40,6 +40,7 @@ import vn.sunvibe.property.core.application.usecase.intake.OwnerCheckUseCase;
 import vn.sunvibe.property.core.application.usecase.intake.OwnerConfirmationUseCase;
 import vn.sunvibe.property.core.application.usecase.intake.PaperCheckContext;
 import vn.sunvibe.property.core.application.usecase.intake.PaperCheckContextUseCase;
+import vn.sunvibe.property.core.application.usecase.intake.UnitIntakeUseCase;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 import vn.sunvibe.property.core.domain.policy.intake.AddressNormalizer;
@@ -74,6 +75,9 @@ class IntakeCaseFactsApiPostgresTest extends CaseAnswerApiTestBase {
 
 	@Autowired
 	private EligibilityQueryUseCase eligibilities;
+
+	@Autowired
+	private UnitIntakeUseCase unitIntakes;
 
 	@Autowired
 	private IntakeEvaluator evaluator;
@@ -260,6 +264,15 @@ class IntakeCaseFactsApiPostgresTest extends CaseAnswerApiTestBase {
 		paper.pairDecided(intakeId(loser.leadId()), intakeId(winner.leadId()));
 		ofRecords("OPEN_WINNER", loser, waits());
 		ofRecords("OPEN_WINNER_OTHER_SIDE", winner, confirmed("DECIDED"));
+		Passed notChecked = ofRecord("Winner Gone Not Checked");
+		waitedBehindOneThatIsGone(ofRecord("Winner Gone"), notChecked.leadId());
+		ofRecords("WINNER_GONE_NOT_CHECKED_SINCE", notChecked, waits());
+		String stoppedRecord = paper.record(recordPhone());
+		Passed killed = ofRecord("Winner Gone Killed", stoppedRecord);
+		waitedBehindOneThatIsGone(ofRecord("Winner Gone Too"), killed.leadId());
+		paper.stopAll(stoppedRecord);
+		paper.active(stoppedRecord);
+		ofRecords("WINNER_GONE_EVIDENCE_KILLED", killed, new Shown("DRAFT", "NONE", null));
 
 		Passed otherPerson = ofRecord("Other Person");
 		answeredOnTheWayTo(home, otherPerson, OTHER);
@@ -448,6 +461,9 @@ class IntakeCaseFactsApiPostgresTest extends CaseAnswerApiTestBase {
 	/** The situations in which "same person" was said of two records and leads the intake to the record its evidence names. */
 	private static final Set<String> BOUND = Set.of("REPLACED_BY_SAME", "MANY_RELEASED", "MANY");
 
+	/** The situation whose landlord stopped everything after the evidence was accepted. */
+	private static final Set<String> STOPPED_LANDLORD = Set.of("WINNER_GONE_EVIDENCE_KILLED");
+
 	/** The situations whose evidence names a landlord with a home. */
 	private static final Set<String> LANDLORD_WITH_A_HOME = Set.of("OWN_HOME", "OWN_COMPLETED_SIDE", "OTHER_PERSON",
 			"OTHER_PERSON_OF_CANCELLED", "REPLACED_BY_SAME", "REPLACED_BY_OTHER", "TIED_TO_OWN_HOME", "TIED_BESIDE_RESULT",
@@ -462,8 +478,8 @@ class IntakeCaseFactsApiPostgresTest extends CaseAnswerApiTestBase {
 		for (Map.Entry<String, Situation> situation : ofRecords.entrySet()) {
 			String leadId = situation.getValue().leadId();
 			int read = accessRows(leadId, "PAPER_CHECK_READ");
-			expected.put(situation.getKey(), List.of(proofInForce(leadId), true, true, true, false,
-					BOUND.contains(situation.getKey()), read + 1));
+			expected.put(situation.getKey(), List.of(proofInForce(leadId), true, true, true,
+					STOPPED_LANDLORD.contains(situation.getKey()), BOUND.contains(situation.getKey()), read + 1));
 
 			JsonNode body = checkContextOk(manager, leadId);
 
@@ -767,6 +783,41 @@ class IntakeCaseFactsApiPostgresTest extends CaseAnswerApiTestBase {
 
 		assertEquals(List.of(blockStatements(fewOfRecord), blockStatements(fewOfAccount), contextStatements(fewOfAccount)),
 				List.of(blockStatements(manyOfRecord), blockStatements(manyOfAccount), contextStatements(manyOfAccount)));
+	}
+
+	private long blockStatements(Passed passed, String caseState) {
+		return counter.count(() -> assertEquals(caseState, blocks.block(passed.leadId(), checker()).caseState()));
+	}
+
+	/** The set read of the units of this lead's home. */
+	private long setReadStatements(Home home) {
+		Set<String> units = Set.copyOf(jdbc.queryForList("select id from units where property_id = ?", String.class, home.propertyId()));
+		return counter.count(() -> assertEquals(units.size(), unitIntakes.forUnits(units).size()));
+	}
+
+	/** This intake waited behind another one that is gone by now. */
+	private void waitedBehindOneThatIsGone(Passed winner, String waitingLeadId) {
+		paperOwners().pairDecided(intakeId(waitingLeadId), intakeId(winner.leadId()));
+		paperOwners().withdraw(proofInForce(winner.leadId()), Instant.now());
+	}
+
+	/** Pin (property-create PL-47): who has to be checked again costs two accounts and the set read of a home no statement. */
+	@Test
+	void heldSide_statementCounts() throws Exception {
+		Passed winner = ofAccount("Facts Held Winner", owner(), true);
+		Passed waiting = ofAccount("Facts Held Waiting", owner(), true);
+		paperOwners().pairDecided(intakeId(waiting.leadId()), intakeId(winner.leadId()));
+		List<Long> counted = new ArrayList<>(List.of(blockStatements(waiting, "WAITING")));
+		paperOwners().withdraw(proofInForce(winner.leadId()), Instant.now());
+		counted.add(blockStatements(waiting, "DECIDED"));
+		Home ofAnAccount = homeOfAccount("Facts Held Account Home", owner());
+		waitedBehindOneThatIsGone(ofAccount("Facts Held Gone", owner(), true), ofAnAccount.leadId());
+		counted.add(setReadStatements(ofAnAccount));
+		Home ofARecord = home("Facts Held Record Home");
+		waitedBehindOneThatIsGone(ofRecord("Held Gone Record"), ofARecord.leadId());
+		counted.add(setReadStatements(ofARecord));
+
+		assertEquals(List.of(34L, 34L, 19L, 20L), counted);
 	}
 
 	private IntakeActor checker() {

@@ -74,6 +74,21 @@ public final class CaseOwnerAnswerPolicy {
         return askedAbout(CasePolicy.presentOwner(facts), facts.otherOwnerOrNull());
     }
 
+    /**
+     * Whether a pair of two open intakes goes on holding the one that waits although the first one is gone (property-create
+     * PL-47): it stands on evidence on paper that was accepted at the ruling or before, when nobody asked the checker about a part
+     * in the other side. Without live evidence there is nothing to hold, and an account confirmed the asset by itself. A first
+     * side that has a result is there for good and reads live.
+     */
+    public static boolean waitsForNewCheck(CaseFacts facts) {
+        DuplicateCase row = facts.row();
+        if (row.onProperty() || !row.decidedAs(CaseOutcome.SAME_ASSET) || !isRecord(CasePolicy.presentOwner(facts))) {
+            return false;
+        }
+        return !CasePolicy.winner(facts).live() && facts.waitingProofs().stream().filter(OwnerProof::inForce)
+                .noneMatch(proof -> proof.getOwnerCheckAt().isAfter(row.getDecidedAt()));
+    }
+
     /** Whether "other person" is what counts about any owner of the waiting intake, a former one included. */
     static boolean otherPersonCounts(CaseFacts facts) {
         return owners(facts).anyMatch(owner -> counting(facts, owner)

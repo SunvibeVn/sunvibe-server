@@ -272,6 +272,22 @@ public final class OwnerProof {
         voidNow(now);
     }
 
+    /** Whether this is evidence that still has the name and the phone its recorder typed. */
+    public boolean hasTyped() {
+        return isPaper() && evidence.typedPhoneOrNull() != null;
+    }
+
+    /**
+     * What the recorder typed is erased, some time after the evidence was over (property-create paper-owner spec 4.2). Evidence
+     * that the landlord's stop killed stays in force and goes on waiting without it.
+     */
+    public void typedCleared(Instant now) {
+        if (!hasTyped()) {
+            throw new IllegalStateException("No typed name and phone are left.");
+        }
+        evidence = evidence.typedCleared(now);
+    }
+
     private void requireAcceptedEvidence(String message) {
         if (!isPaper() || !accepted()) {
             throw new IllegalStateException(message);
