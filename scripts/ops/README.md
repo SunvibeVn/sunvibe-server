@@ -324,7 +324,8 @@ come: `landlord-schema-preflight.sql`, as below. With that table and without the
 `forgotten_with_a_value`, `corrected_not_voided` and `typed_value_alone` have to say 0, or the third file fails and the start
 ends. Another number goes to the hub; nothing is repaired by hand. With that constraint only the new table is still to come,
 and no count is needed before it: it reads no row, waits at most 5 seconds for whoever writes evidence, and can be made while
-the nightly backup runs.
+the nightly backup runs. A start that also brings `add_brokerage_agreement_owner_party` (E05-S12) cannot: that file needs
+`brokerage_agreements` alone for a moment, so step 2 holds for it.
 
 1. **Before.** Where the database holds real data, the owner has read the files that are to come and the record holds the date;
    otherwise stop here (SV-353). Then `q landlord-schema-preflight.sql` and keep the output. A line `STOP from 100000`
