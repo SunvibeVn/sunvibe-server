@@ -47,6 +47,7 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.TransactionType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionStatus;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionTerms;
 import vn.sunvibe.brokerage.core.domain.model.agreement.WithdrawalChannel;
+import vn.sunvibe.brokerage.core.domain.model.owner.OwnerRef;
 import vn.sunvibe.brokerage.core.infrastructure.persistence.entity.AgreementVersionEntity;
 import vn.sunvibe.brokerage.core.infrastructure.persistence.entity.BrokerageAgreementEntity;
 import vn.sunvibe.shared.testsupport.StoredColumns;
@@ -173,8 +174,8 @@ class AgreementEntityMapperTest {
                 "ended_at", at(3), "interior_photos_withdrawn_on", LocalDate.of(2026, 11, 5),
                 "exterior_photos_withdrawn_on", LocalDate.of(2026, 11, 6)));
         BrokerageAgreementEntity row = mapper.toEntity(BrokerageAgreement.load("agreement-1", "unit-1", "code-1",
-                "property-1", TransactionType.LONG_TERM_RENT, "owner-1", "lead-1", AgreementStatus.TERMINATED,
-                "creator-1", at(1), at(2), 11L,
+                "property-1", TransactionType.LONG_TERM_RENT, OwnerRef.user("owner-1"), "lead-1",
+                AgreementStatus.TERMINATED, "creator-1", at(1), at(2), 11L,
                 List.of(version(VersionStatus.EFFECTIVE, PhotoConsent.NONE, NO_FEE_STATED, FREE_OF_CHARGE, null, null,
                         null)),
                 at(3), termination,

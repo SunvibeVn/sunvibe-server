@@ -22,6 +22,7 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsentWithdrawals;
 import vn.sunvibe.brokerage.core.domain.model.agreement.SignedDocument;
 import vn.sunvibe.brokerage.core.domain.model.agreement.TermsDeposit;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionTerms;
+import vn.sunvibe.brokerage.core.domain.model.owner.OwnerRef;
 import vn.sunvibe.brokerage.core.infrastructure.persistence.entity.AgreementVersionEntity;
 import vn.sunvibe.brokerage.core.infrastructure.persistence.entity.AgreementVersionFeeEntity;
 import vn.sunvibe.brokerage.core.infrastructure.persistence.entity.AgreementVersionFeeKey;
@@ -52,7 +53,7 @@ public class AgreementEntityMapper {
                 .unitCode(agreement.getUnitCodeOrNull())
                 .propertyId(agreement.getPropertyId())
                 .transactionType(agreement.getTransactionType())
-                .ownerUserId(agreement.getOwnerUserId())
+                .ownerUserId(agreement.getOwnerUserIdOrNull())
                 .basisLeadId(agreement.getBasisLeadId())
                 .status(agreement.getStatus())
                 .createdByUserId(agreement.getCreatedByUserId())
@@ -187,9 +188,9 @@ public class AgreementEntityMapper {
     public BrokerageAgreement toDomain(BrokerageAgreementEntity entity) {
         List<AgreementVersion> versions = entity.getVersions().stream().map(AgreementEntityMapper::toDomain).toList();
         return BrokerageAgreement.load(entity.getId(), entity.getUnitId(), entity.getUnitCode(),
-                entity.getPropertyId(), entity.getTransactionType(), entity.getOwnerUserId(), entity.getBasisLeadId(),
-                entity.getStatus(), entity.getCreatedByUserId(), entity.getCreatedAt(), entity.getUpdatedAt(),
-                entity.getVersion(), versions, entity.getEndedAt(), termination(entity),
+                entity.getPropertyId(), entity.getTransactionType(), OwnerRef.user(entity.getOwnerUserId()),
+                entity.getBasisLeadId(), entity.getStatus(), entity.getCreatedByUserId(), entity.getCreatedAt(),
+                entity.getUpdatedAt(), entity.getVersion(), versions, entity.getEndedAt(), termination(entity),
                 new PhotoConsentWithdrawals(entity.getInteriorPhotosWithdrawnOn(),
                         entity.getExteriorPhotosWithdrawnOn()));
     }

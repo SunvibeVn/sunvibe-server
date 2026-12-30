@@ -196,7 +196,7 @@ class BrokerageAgreementExpiryTest {
         BrokerageAgreement expired = suspended.withDueExpiry(now);
         BrokerageAgreement reloaded = BrokerageAgreement.load(expired.getId(), expired.getUnitId(),
                 expired.getUnitCodeOrNull(), expired.getPropertyId(), expired.getTransactionType(),
-                expired.getOwnerUserId(), expired.getBasisLeadId(), expired.getStatus(), expired.getCreatedByUserId(),
+                expired.getOwnerUserIdOrNull(), expired.getBasisLeadId(), expired.getStatus(), expired.getCreatedByUserId(),
                 expired.getCreatedAt(), expired.getUpdatedAt(), expired.getRowVersionOrNull(), expired.getVersions(),
                 expired.getEndedAtOrNull(), expired.getTerminationOrNull());
 

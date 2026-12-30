@@ -54,6 +54,7 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.PaperDocument;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PaperDocumentType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PaperRecord;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsent;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsentWithdrawals;
 import vn.sunvibe.brokerage.core.domain.model.agreement.RecordingStatement;
 import vn.sunvibe.brokerage.core.domain.model.agreement.SignedDocument;
 import vn.sunvibe.brokerage.core.domain.model.agreement.TermsDeposit;
@@ -61,6 +62,7 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.TransactionType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionStatus;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionTerms;
 import vn.sunvibe.brokerage.core.domain.model.agreement.AgreementEventType;
+import vn.sunvibe.brokerage.core.domain.model.owner.OwnerRef;
 import vn.sunvibe.brokerage.core.testsupport.FixedAgreementSwitches;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryAgreementRepository;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryAgreementSuspensionRepository;
@@ -145,7 +147,7 @@ class AgreementCommandServiceTest {
         assertEquals("P101", stored.getUnitCodeOrNull());
         assertEquals("P1", stored.getPropertyId());
         assertEquals(TransactionType.LONG_TERM_RENT, stored.getTransactionType());
-        assertEquals(OWNER, stored.getOwnerUserId());
+        assertEquals(OWNER, stored.getOwnerUserIdOrNull());
         assertEquals(LEAD, stored.getBasisLeadId());
         assertEquals(SALE, stored.getCreatedByUserId());
         assertNull(stored.getRowVersionOrNull());
@@ -330,7 +332,7 @@ class AgreementCommandServiceTest {
         BrokerageAgreement stored = agreements.findById(AGREEMENT).orElseThrow();
         assertEquals(1L, stored.getRowVersionOrNull());
         assertEquals(before.getUnitId(), stored.getUnitId());
-        assertEquals(before.getOwnerUserId(), stored.getOwnerUserId());
+        assertEquals(before.getOwnerUserIdOrNull(), stored.getOwnerUserIdOrNull());
         assertEquals(before.getBasisLeadId(), stored.getBasisLeadId());
         assertEquals(before.getStatus(), stored.getStatus());
         assertEquals(before.getCreatedByUserId(), stored.getCreatedByUserId());
@@ -562,7 +564,7 @@ class AgreementCommandServiceTest {
         assertEquals(AgreementStatus.AWAITING_CONFIRMATION, stored.getStatus());
         assertEquals(1L, stored.getRowVersionOrNull());
         assertEquals(before.getUnitId(), stored.getUnitId());
-        assertEquals(before.getOwnerUserId(), stored.getOwnerUserId());
+        assertEquals(before.getOwnerUserIdOrNull(), stored.getOwnerUserIdOrNull());
         assertEquals(before.getBasisLeadId(), stored.getBasisLeadId());
         assertEquals(before.getCreatedByUserId(), stored.getCreatedByUserId());
         assertEquals(before.getCreatedAt(), stored.getCreatedAt());
@@ -857,6 +859,21 @@ class AgreementCommandServiceTest {
         assertEquals(List.of(), trail.events());
     }
 
+    /**
+     * RE-6 (brokerage-agreement US-2 AC-2, BR-17): the agreement of a landlord record is nobody's to confirm online, not
+     * even for a caller whose user id is the record's id: the one not-found, before the password.
+     */
+    @Test
+    void confirmByOwner_recordWithTheCallersId_notFound() {
+        storeSentOfRecord(AGREEMENT, "U1", OWNER, clock().minus(1, ChronoUnit.HOURS));
+
+        assertThrows(BrokerageNotFoundException.class, () -> service().confirmByOwner(confirm(AGREEMENT), OWNER));
+
+        assertEquals(List.of(), passwords.checks());
+        assertEquals(0, agreements.count("update"));
+        assertEquals(List.of(), trail.events());
+    }
+
     @Test
     void confirmByOwner_outdatedStatement_conflictBeforePassword() {
         storeSent(AGREEMENT, "U1", clock().minus(1, ChronoUnit.HOURS));
@@ -1035,6 +1052,19 @@ class AgreementCommandServiceTest {
 
         assertEquals(List.of("account " + OWNER), calls);
         assertEquals(List.of(), agreements.calls());
+        assertEquals(List.of(), trail.events());
+    }
+
+    /** RE-6: as {@link #confirmByOwner_recordWithTheCallersId_notFound()}, for the rejection. */
+    @Test
+    void rejectByOwner_recordWithTheCallersId_notFound() {
+        storeSentOfRecord(AGREEMENT, "U1", OWNER, clock().minus(1, ChronoUnit.HOURS));
+
+        assertThrows(BrokerageNotFoundException.class,
+                () -> service().rejectByOwner(new AgreementRejectCommand(AGREEMENT, 1, null), OWNER));
+
+        assertEquals(List.of(), passwords.checks());
+        assertEquals(0, agreements.count("update"));
         assertEquals(List.of(), trail.events());
     }
 
@@ -2148,6 +2178,16 @@ class AgreementCommandServiceTest {
                         FEE, sentAtOrNull)));
         agreements.store(agreement);
         return agreement;
+    }
+
+    /** As {@link #storeSent}, with a landlord record of that id as the landlord. */
+    private void storeSentOfRecord(String agreementId, String unitId, String partyId, Instant sentAt) {
+        Instant at = sentAt.minus(1, ChronoUnit.HOURS);
+        agreements.store(BrokerageAgreement.load(agreementId, unitId, "P101", "P1", TransactionType.LONG_TERM_RENT,
+                OwnerRef.party(partyId), LEAD, AgreementStatus.AWAITING_CONFIRMATION, "S9", at, sentAt, 0L,
+                List.of(AgreementVersion.load("V" + agreementId, 1, VersionStatus.AWAITING_OWNER,
+                        new AgreementPeriod(START, START.plusMonths(6)), LEAD, "I1", "S9", at, sentAt, CONSENT, TERMS,
+                        FEE, sentAt)), null, null, PhotoConsentWithdrawals.NONE));
     }
 
     /** The service's clock, as it reads it (E05-S5 spec S5-D19). */

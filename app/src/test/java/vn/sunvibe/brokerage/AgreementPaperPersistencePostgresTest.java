@@ -57,6 +57,7 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.TermsDeposit;
 import vn.sunvibe.brokerage.core.domain.model.agreement.TransactionType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionStatus;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionTerms;
+import vn.sunvibe.brokerage.core.domain.model.owner.OwnerRef;
 import vn.sunvibe.brokerage.core.domain.repository.AgreementDomainRepository;
 import vn.sunvibe.shared.generator.id.IdGenerator;
 
@@ -461,8 +462,8 @@ class AgreementPaperPersistencePostgresTest {
 	/** An agreement created, its draft completed and sent at {@code sent}, through the aggregate. */
 	private BrokerageAgreement sentAgreement(Instant sent) {
 		BrokerageAgreement agreement = BrokerageAgreement.create(ids.generateId(), ids.generateId(), "P101",
-				ids.generateId(), TransactionType.LONG_TERM_RENT, ids.generateId(), ids.generateId(), ids.generateId(),
-				ids.generateId(), PERIOD, ids.generateId(), sent.minus(1, ChronoUnit.HOURS));
+				ids.generateId(), TransactionType.LONG_TERM_RENT, OwnerRef.user(ids.generateId()), ids.generateId(),
+				ids.generateId(), ids.generateId(), PERIOD, ids.generateId(), sent.minus(1, ChronoUnit.HOURS));
 		created.add(agreement.getId());
 		VersionTerms terms = new VersionTerms(8_000_000L, new TermsDeposit(DepositBasis.MONTHS, 2, null), 12, 1,
 				List.of());

@@ -26,4 +26,11 @@ class AgreementActorTypeTest {
     void of_anotherUser_staff() {
         assertEquals(AgreementActorType.STAFF, AgreementActorType.of("01JSTAFF000000000000000000", OWNER));
     }
+
+    /** RE-7: the agreement of a landlord record has no owner's account, so no actor of its history is the owner. */
+    @Test
+    void of_noOwnerAccount_neverOwner() {
+        assertEquals(AgreementActorType.STAFF, AgreementActorType.of("01JSTAFF000000000000000000", null));
+        assertEquals(AgreementActorType.SYSTEM, AgreementActorType.of(null, null));
+    }
 }

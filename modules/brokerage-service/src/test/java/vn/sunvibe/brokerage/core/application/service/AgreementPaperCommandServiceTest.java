@@ -41,11 +41,13 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.PaperDocument;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PaperDocumentType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PaperRecord;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsent;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsentWithdrawals;
 import vn.sunvibe.brokerage.core.domain.model.agreement.RecordingStatement;
 import vn.sunvibe.brokerage.core.domain.model.agreement.TermsDeposit;
 import vn.sunvibe.brokerage.core.domain.model.agreement.TransactionType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionStatus;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionTerms;
+import vn.sunvibe.brokerage.core.domain.model.owner.OwnerRef;
 import vn.sunvibe.brokerage.core.domain.repository.AgreementDomainRepository;
 import vn.sunvibe.brokerage.core.testsupport.FixedAgreementSwitches;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryAgreementRepository;
@@ -296,6 +298,23 @@ class AgreementPaperCommandServiceTest {
         assertEquals(Reason.AGREEMENT_PAPER_OWNERS_DIFFER, refused.reason());
         assertEquals(409, refused.reason().status());
         assertEquals("These versions are not for the same owner.", refused.getMessage());
+        assertEquals(List.of(), refused.entries());
+        assertNothingWritten();
+    }
+
+    /**
+     * RE-5 (brokerage-agreement BR-1, US-2 AC-4): an account and a landlord record whose ids are one string are two
+     * landlords, so one document does not cover both, and nothing is written.
+     */
+    @Test
+    void recordPaper_accountAndRecordOfOneId_paperOwnersDiffer() {
+        storeSent(A1, "U1", LEAD_1, OWNER, clock().minus(1, ChronoUnit.HOURS));
+        storeSentOfRecord(A2, "U2", LEAD_2, OWNER, clock().minus(1, ChronoUnit.HOURS));
+
+        AgreementRefusedException refused = recordRefused(
+                record(RecordingStatement.VERSION, SIGNED_ON, item(A1, 0L), item(A2, 0L)), VIEWER);
+
+        assertEquals(Reason.AGREEMENT_PAPER_OWNERS_DIFFER, refused.reason());
         assertEquals(List.of(), refused.entries());
         assertNothingWritten();
     }
@@ -811,6 +830,16 @@ class AgreementPaperCommandServiceTest {
                 List.of(AgreementVersion.load("V" + agreementId, 1, VersionStatus.AWAITING_OWNER,
                         new AgreementPeriod(START, START.plusMonths(6)), leadId, "I1", "S9", created, sentAt, CONSENT,
                         TERMS, FEE, sentAt))));
+    }
+
+    /** As {@link #storeSent}, with a landlord record of that id as the landlord. */
+    private void storeSentOfRecord(String agreementId, String unitId, String leadId, String partyId, Instant sentAt) {
+        Instant created = sentAt.minus(1, ChronoUnit.HOURS);
+        agreements.store(BrokerageAgreement.load(agreementId, unitId, "P101", "P1", TransactionType.LONG_TERM_RENT,
+                OwnerRef.party(partyId), leadId, AgreementStatus.AWAITING_CONFIRMATION, "S9", created, sentAt, 0L,
+                List.of(AgreementVersion.load("V" + agreementId, 1, VersionStatus.AWAITING_OWNER,
+                        new AgreementPeriod(START, START.plusMonths(6)), leadId, "I1", "S9", created, sentAt, CONSENT,
+                        TERMS, FEE, sentAt)), null, null, PhotoConsentWithdrawals.NONE));
     }
 
     /** Stores an agreement DRAFTING on the unit and lead, its version 1 a DRAFT never locked, row version 0. */

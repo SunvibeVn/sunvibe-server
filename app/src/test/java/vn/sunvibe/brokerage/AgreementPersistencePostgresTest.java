@@ -62,6 +62,7 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.TermsDeposit;
 import vn.sunvibe.brokerage.core.domain.model.agreement.TransactionType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionStatus;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionTerms;
+import vn.sunvibe.brokerage.core.domain.model.owner.OwnerRef;
 import vn.sunvibe.brokerage.core.domain.repository.AgreementDomainRepository;
 import vn.sunvibe.brokerage.core.domain.repository.AgreementDomainRepository.UnfinishedAgreement;
 import vn.sunvibe.brokerage.core.domain.repository.AgreementTrailDomainRepository;
@@ -124,7 +125,7 @@ class AgreementPersistencePostgresTest {
 		assertEquals("P101", read.getUnitCodeOrNull());
 		assertEquals(agreement.getPropertyId(), read.getPropertyId());
 		assertEquals(TransactionType.LONG_TERM_RENT, read.getTransactionType());
-		assertEquals(agreement.getOwnerUserId(), read.getOwnerUserId());
+		assertEquals(agreement.getOwnerUserIdOrNull(), read.getOwnerUserIdOrNull());
 		assertEquals(agreement.getBasisLeadId(), read.getBasisLeadId());
 		assertEquals(agreement.getStatus(), read.getStatus());
 		assertEquals(agreement.getCreatedByUserId(), read.getCreatedByUserId());
@@ -333,7 +334,7 @@ class AgreementPersistencePostgresTest {
 		assertEquals(agreement.getUnitId(), read.getUnitId());
 		assertEquals("P101", read.getUnitCodeOrNull());
 		assertEquals(agreement.getPropertyId(), read.getPropertyId());
-		assertEquals(agreement.getOwnerUserId(), read.getOwnerUserId());
+		assertEquals(agreement.getOwnerUserIdOrNull(), read.getOwnerUserIdOrNull());
 		assertEquals(agreement.getBasisLeadId(), read.getBasisLeadId());
 		assertEquals(agreement.getStatus(), read.getStatus());
 		assertEquals(agreement.getCreatedByUserId(), read.getCreatedByUserId());
@@ -1539,7 +1540,7 @@ class AgreementPersistencePostgresTest {
 	private BrokerageAgreement draft(String unitId, String unitCodeOrNull, Instant now) {
 		String lead = ids.generateId();
 		BrokerageAgreement agreement = BrokerageAgreement.create(ids.generateId(), unitId, unitCodeOrNull,
-				ids.generateId(), TransactionType.LONG_TERM_RENT, ids.generateId(), lead, ids.generateId(),
+				ids.generateId(), TransactionType.LONG_TERM_RENT, OwnerRef.user(ids.generateId()), lead, ids.generateId(),
 				ids.generateId(), PERIOD, ids.generateId(), now);
 		created.add(agreement.getId());
 		return agreement;

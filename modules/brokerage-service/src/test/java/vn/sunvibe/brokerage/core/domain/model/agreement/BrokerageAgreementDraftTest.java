@@ -1,6 +1,7 @@
 package vn.sunvibe.brokerage.core.domain.model.agreement;
 
 import org.junit.jupiter.api.Test;
+import vn.sunvibe.brokerage.core.domain.model.owner.OwnerRef;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -65,7 +66,7 @@ class BrokerageAgreementDraftTest {
         assertEquals("P101", edited.getUnitCodeOrNull());
         assertEquals("P1", edited.getPropertyId());
         assertEquals(TransactionType.LONG_TERM_RENT, edited.getTransactionType());
-        assertEquals("O1", edited.getOwnerUserId());
+        assertEquals("O1", edited.getOwnerUserIdOrNull());
         assertEquals("L1", edited.getBasisLeadId());
         assertEquals(AgreementStatus.DRAFTING, edited.getStatus());
         assertEquals("S1", edited.getCreatedByUserId());
@@ -127,7 +128,7 @@ class BrokerageAgreementDraftTest {
     @Test
     void create_newDraft_nothingEntered() {
         BrokerageAgreement agreement = BrokerageAgreement.create("A1", "U1", "P101", "P1",
-                TransactionType.LONG_TERM_RENT, "O1", "L1", "I1", "V1", PERIOD, "S1", CREATED);
+                TransactionType.LONG_TERM_RENT, OwnerRef.user("O1"), "L1", "I1", "V1", PERIOD, "S1", CREATED);
 
         AgreementVersion draft = agreement.draft().orElseThrow();
         assertEquals(PhotoConsent.NONE, draft.getPhotoConsent());

@@ -116,7 +116,7 @@ class BrokerageAgreementOwnerAnswerTest {
         assertEquals("A1", confirmed.getId());
         assertEquals("U1", confirmed.getUnitId());
         assertEquals("P101", confirmed.getUnitCodeOrNull());
-        assertEquals("O1", confirmed.getOwnerUserId());
+        assertEquals("O1", confirmed.getOwnerUserIdOrNull());
         assertEquals("L1", confirmed.getBasisLeadId());
         assertEquals(CREATED, confirmed.getCreatedAt());
 

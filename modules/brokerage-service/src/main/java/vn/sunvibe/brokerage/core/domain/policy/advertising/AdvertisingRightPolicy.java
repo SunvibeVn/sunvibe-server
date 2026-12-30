@@ -8,6 +8,7 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.BrokerageAgreement;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsentWithdrawals;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionStatus;
 import vn.sunvibe.brokerage.core.domain.model.eligibility.ReasonGroup;
+import vn.sunvibe.brokerage.core.domain.model.owner.OwnerRef;
 import vn.sunvibe.brokerage.core.domain.policy.eligibility.EligibilityPolicy;
 
 import java.time.Instant;
@@ -137,7 +138,7 @@ public final class AdvertisingRightPolicy {
                 facts.owner())) {
             groups.add(AdvertisingReasonGroup.valueOf(group.name()));
         }
-        if (!agreement.getOwnerUserId().equals(facts.declaredOwnerIdOrNull())) {
+        if (!OwnerRef.same(agreement.getOwner(), OwnerRef.ofCodeOrNull("USER", facts.declaredOwnerIdOrNull()))) {
             groups.add(AdvertisingReasonGroup.OWNER);
         }
         return groups;

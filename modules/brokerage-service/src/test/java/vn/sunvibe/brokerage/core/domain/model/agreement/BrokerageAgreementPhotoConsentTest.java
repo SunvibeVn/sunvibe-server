@@ -3,6 +3,7 @@ package vn.sunvibe.brokerage.core.domain.model.agreement;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import vn.sunvibe.brokerage.core.domain.model.owner.OwnerRef;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -94,7 +95,7 @@ class BrokerageAgreementPhotoConsentTest {
     @Test
     void createAndOldLoads_none() {
         BrokerageAgreement created = BrokerageAgreement.create("A1", "U1", "P101", "P1", TransactionType.LONG_TERM_RENT,
-                "O1", "L1", "I1", "V1", AHEAD, "S1", NOW);
+                OwnerRef.user("O1"), "L1", "I1", "V1", AHEAD, "S1", NOW);
         BrokerageAgreement loaded = BrokerageAgreement.load("A1", "U1", "P101", "P1", TransactionType.LONG_TERM_RENT,
                 "O1", "L1", AgreementStatus.ACTIVE, "S1", CREATED, CREATED, 7L, List.of(effective()));
         BrokerageAgreement ended = BrokerageAgreement.load("A1", "U1", "P101", "P1", TransactionType.LONG_TERM_RENT,
@@ -110,8 +111,8 @@ class BrokerageAgreementPhotoConsentTest {
         assertEquals(DATES, agreement(AgreementStatus.ACTIVE, effective()).getPhotoConsentWithdrawals());
         assertEquals(DATES, ended(AgreementStatus.TERMINATED, WITHDREW).getPhotoConsentWithdrawals());
         assertThrows(IllegalStateException.class, () -> BrokerageAgreement.load("A1", "U1", "P101", "P1",
-                TransactionType.LONG_TERM_RENT, "O1", "L1", AgreementStatus.ACTIVE, "S1", CREATED, CREATED, 7L,
-                List.of(effective()), null, null, null));
+                TransactionType.LONG_TERM_RENT, OwnerRef.user("O1"), "L1", AgreementStatus.ACTIVE, "S1", CREATED, CREATED,
+                7L, List.of(effective()), null, null, null));
     }
 
     /** WD-3: recording works on every agreement that has not ended and changes the dates and the update time only. */
@@ -135,7 +136,7 @@ class BrokerageAgreementPhotoConsentTest {
             assertNull(recorded.getTerminationOrNull(), state);
             assertEquals(List.of("A1", "U1", "P101", "P1", "O1", "L1", "S1"), List.of(recorded.getId(),
                     recorded.getUnitId(), recorded.getUnitCodeOrNull(), recorded.getPropertyId(),
-                    recorded.getOwnerUserId(), recorded.getBasisLeadId(), recorded.getCreatedByUserId()), state);
+                    recorded.getOwnerUserIdOrNull(), recorded.getBasisLeadId(), recorded.getCreatedByUserId()), state);
             assertEquals(CREATED, recorded.getCreatedAt(), state);
             assertEquals(7L, recorded.getRowVersionOrNull(), state);
         }
@@ -170,13 +171,13 @@ class BrokerageAgreementPhotoConsentTest {
     }
 
     private static BrokerageAgreement agreement(AgreementStatus status, AgreementVersion version) {
-        return BrokerageAgreement.load("A1", "U1", "P101", "P1", TransactionType.LONG_TERM_RENT, "O1", "L1", status,
-                "S1", CREATED, CREATED, 7L, List.of(version), null, null, DATES);
+        return BrokerageAgreement.load("A1", "U1", "P101", "P1", TransactionType.LONG_TERM_RENT, OwnerRef.user("O1"), "L1",
+                status, "S1", CREATED, CREATED, 7L, List.of(version), null, null, DATES);
     }
 
     private static BrokerageAgreement ended(AgreementStatus status, AgreementTermination terminationOrNull) {
-        return BrokerageAgreement.load("A1", "U1", "P101", "P1", TransactionType.LONG_TERM_RENT, "O1", "L1", status,
-                "S1", CREATED, CREATED, 7L, List.of(effective()), NOW, terminationOrNull, DATES);
+        return BrokerageAgreement.load("A1", "U1", "P101", "P1", TransactionType.LONG_TERM_RENT, OwnerRef.user("O1"), "L1",
+                status, "S1", CREATED, CREATED, 7L, List.of(effective()), NOW, terminationOrNull, DATES);
     }
 
     private static AgreementVersion draft() {
