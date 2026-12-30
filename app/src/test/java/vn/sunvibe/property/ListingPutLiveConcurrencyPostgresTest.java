@@ -166,7 +166,8 @@ class ListingPutLiveConcurrencyPostgresTest extends ListingPublicationApiTestBas
 			assertAll(
 					() -> assertEquals("LOCK", jdbc.queryForObject("select user_status from users where id = ?",
 							String.class, chain.owner().userId())),
-					() -> assertTrue(seen.reasonGroups().contains("OWNER"), seen.reasonGroups().toString()),
+					() -> assertTrue(seen.reasonGroups().contains("PROPERTY"), seen.reasonGroups().toString()),
+					() -> assertFalse(seen.reasonGroups().contains("OWNER"), seen.reasonGroups().toString()),
 					() -> assertEquals("UNPUBLISHED", state(listingId)),
 					() -> assertEquals("APPROVED", revisionStatus(listingId, 1)));
 		}

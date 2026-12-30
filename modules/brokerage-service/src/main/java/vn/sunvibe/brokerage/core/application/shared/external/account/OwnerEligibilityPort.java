@@ -4,12 +4,15 @@ import java.util.Collection;
 import java.util.Set;
 
 /**
- * Which of a set of accounts are eligible owners (brokerage-agreement BR-4: the account may sign in and holds no staff
- * role), owned by auth-service; the adapter lives in the app module (ADR-009; E05-S6 spec S6-D17). One set read, joining
- * the caller's transaction; nothing is written.
+ * Which landlords of a set of homes hold no staff role (brokerage-agreement BR-4), owned by auth-service; the adapter lives
+ * in the app module (ADR-009). One set read, joining the caller's transaction; nothing is written. Whether an account may
+ * sign in is asked of one caller at a time, through {@link OwnerAccountPort#eligibleOwner}, and never of a set.
  */
 public interface OwnerEligibilityPort {
 
-    /** The ids of those accounts that are eligible owners; an id with no account is not. */
-    Set<String> eligibleOwners(Collection<String> userIds);
+    /**
+     * The ids of those accounts that exist and hold no staff role, whether they can sign in or not; an id with no account
+     * is left out, as {@link OwnerAccountPort#nonStaffAccount} refuses it.
+     */
+    Set<String> nonStaffAccounts(Collection<String> userIds);
 }

@@ -382,6 +382,26 @@ class AgreementQueryServiceTest {
         assertEquals(List.of(), trail.accesses());
     }
 
+    /**
+     * OW-10, US-2 AC-1: a signed-in caller is asked whether they may sign in, not only whether they are staff, so an owner
+     * who is locked and holds no staff role gets an empty list too, and nothing is read after that question.
+     */
+    @Test
+    void ownerAgreements_callerCannotSignInNotStaff_emptyNothingRead() {
+        InMemoryAgreementRepository owned = new InMemoryAgreementRepository()
+                .store(owned("01JAGREEMENTA0000000000001", "U1", "P101", AgreementStatus.AWAITING_CONFIRMATION,
+                        List.of(sent(1, VersionStatus.AWAITING_OWNER, now().minus(1, ChronoUnit.HOURS), null))));
+        accounts.cannotSignIn(OWNER);
+
+        OwnerAgreementsView view = ownerService(owned).ownerAgreements(OWNER);
+
+        assertEquals(new OwnerAgreementsView(List.of(), false), view);
+        assertEquals(List.of("account " + OWNER), calls);
+        assertEquals(List.of(), owned.calls());
+        assertEquals(List.of(), locations.calls());
+        assertEquals(List.of(), trail.accesses());
+    }
+
     @Test
     void ownerAgreements_fiftyOne_fiftyAndMore() {
         InMemoryAgreementRepository owned = new InMemoryAgreementRepository();
@@ -496,7 +516,7 @@ class AgreementQueryServiceTest {
         assertEquals(VersionStatus.EFFECTIVE, view.versions().getFirst().status());
         assertEquals(ActivationDecisionType.ACTIVATED, view.versions().getFirst().activationOrNull().type());
         assertEquals(List.of("forUnits [U1]", "ownersOf [P1]"), unitBases.calls());
-        assertEquals(List.of("eligibleOwners [" + OWNER + "]"), eligibility.calls());
+        assertEquals(List.of("nonStaffAccounts [" + OWNER + "]"), eligibility.calls());
         assertEquals(1, trail.accesses().size());
     }
 

@@ -1308,12 +1308,12 @@ public class AgreementCommandService implements AgreementCommandUseCase {
     /** The reason groups of the unit on this basis, as the eligibility read computes them. */
     private List<ReasonGroup> reasonGroups(String unitId, IntakeBasisFacts basis) {
         String declared = basis.declaredOwnerIdOrNull();
-        boolean accountEligible = declared != null && accounts.eligibleOwner(declared);
+        boolean nonStaffAccount = declared != null && accounts.nonStaffAccount(declared);
         EligibilityPolicy.Basis policyBasis = new EligibilityPolicy.Basis(basis.state(), basis.units().stream()
                 .map(unit -> new EligibilityPolicy.BasisUnit(unit.unitId(), unit.reasons())).toList());
         EligibilityPolicy.Owner owner = new EligibilityPolicy.Owner(declared, basis.holdings().stream()
                 .map(holding -> new EligibilityPolicy.Holding(holding.userId(), holding.relation(), holding.verification()))
-                .toList(), accountEligible);
+                .toList(), nonStaffAccount);
         return EligibilityPolicy.reasonGroups(unitId, policyBasis, owner);
     }
 }

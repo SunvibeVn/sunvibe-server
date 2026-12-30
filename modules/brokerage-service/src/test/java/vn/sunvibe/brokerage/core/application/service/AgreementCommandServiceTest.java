@@ -249,6 +249,7 @@ class AgreementCommandServiceTest {
     void create_policyGroups_notEligibleInOrder() {
         assertEquals(List.of("reasonGroups.UNIT"), refusedFields(service(), "U2"));
 
+        // brokerage-agreement BR-3(d): the landlord's account is a staff account
         accounts.answer(OWNER, false);
         assertEquals(List.of("reasonGroups.OWNER"), refusedFields(service(), "U1"));
 
@@ -263,6 +264,20 @@ class AgreementCommandServiceTest {
         assertEquals(List.of(), agreements.all());
         assertEquals(0, agreements.count("create"));
         assertEquals(List.of(), trail.events());
+    }
+
+    /**
+     * OW-1, US-1 AC-2: a landlord who cannot sign in and holds no staff role meets brokerage-agreement BR-4; what property
+     * says of a locked account arrives as its own reasons, never as OWNER.
+     */
+    @Test
+    void create_landlordCannotSignInNotStaff_created() {
+        accounts.cannotSignIn(OWNER);
+
+        assertEquals(new AgreementCreateResult("A1"), service().create(command("U1"), VIEWER));
+
+        assertEquals(1, agreements.all().size());
+        assertEquals(List.of("forUpdate " + LEAD + " " + SALE, "basis " + LEAD, "account " + OWNER), calls);
     }
 
     @Test
@@ -458,6 +473,7 @@ class AgreementCommandServiceTest {
         assertEquals(List.of("reasonGroups.UNIT"), refusedDraftFields(service()));
 
         bases.basis(LEAD, basis("SUSPENDED", BASIS.units().toArray(Unit[]::new)));
+        // brokerage-agreement BR-3(d): the landlord's account is a staff account
         accounts.answer(OWNER, false);
         assertEquals(List.of("reasonGroups.BASIS", "reasonGroups.UNIT", "reasonGroups.OWNER"),
                 refusedDraftFields(service()));
@@ -674,6 +690,7 @@ class AgreementCommandServiceTest {
         assertEquals(List.of("reasonGroups.BASIS"), sendRefusedFields());
 
         bases.basis(LEAD, basis("SUSPENDED", BASIS.units().toArray(Unit[]::new)));
+        // brokerage-agreement BR-3(d): the landlord's account is a staff account
         accounts.answer(OWNER, false);
         assertEquals(List.of("reasonGroups.BASIS", "reasonGroups.OWNER"), sendRefusedFields());
 
@@ -820,6 +837,23 @@ class AgreementCommandServiceTest {
 
         assertEquals(List.of(), passwords.checks());
         assertEquals(0, agreements.count("update"));
+        assertEquals(List.of(), trail.events());
+    }
+
+    /**
+     * OW-10, US-2 AC-1: a signed-in caller is asked whether they may sign in, not only whether they are staff: an owner who
+     * is locked and holds no staff role gets the one not-found, and nothing is read after that question.
+     */
+    @Test
+    void confirmByOwner_callerCannotSignInNotStaff_notFoundNothingRead() {
+        storeSent(AGREEMENT, "U1", clock().minus(1, ChronoUnit.HOURS));
+        accounts.cannotSignIn(OWNER);
+
+        assertThrows(BrokerageNotFoundException.class, () -> service().confirmByOwner(confirm(AGREEMENT), OWNER));
+
+        assertEquals(List.of("account " + OWNER), calls);
+        assertEquals(List.of(), agreements.calls());
+        assertEquals(List.of(), passwords.checks());
         assertEquals(List.of(), trail.events());
     }
 
@@ -987,6 +1021,20 @@ class AgreementCommandServiceTest {
                 () -> service().rejectByOwner(new AgreementRejectCommand(AGREEMENT, 1, null), OWNER));
 
         assertEquals(0, agreements.count("update"));
+        assertEquals(List.of(), trail.events());
+    }
+
+    /** OW-10, US-2 AC-1: as {@link #confirmByOwner_callerCannotSignInNotStaff_notFoundNothingRead()}, for the rejection. */
+    @Test
+    void rejectByOwner_callerCannotSignInNotStaff_notFoundNothingRead() {
+        storeSent(AGREEMENT, "U1", clock().minus(1, ChronoUnit.HOURS));
+        accounts.cannotSignIn(OWNER);
+
+        assertThrows(BrokerageNotFoundException.class,
+                () -> service().rejectByOwner(new AgreementRejectCommand(AGREEMENT, 1, null), OWNER));
+
+        assertEquals(List.of("account " + OWNER), calls);
+        assertEquals(List.of(), agreements.calls());
         assertEquals(List.of(), trail.events());
     }
 
@@ -1714,6 +1762,7 @@ class AgreementCommandServiceTest {
                 List.of(new Holding(OWNER, "OWNER", "UNVERIFIED"), new Holding("C1", "CO_OWNER", "UNVERIFIED"))));
         assertEquals(List.of("reasonGroups.OWNER"), activationRefusedFields(today));
         basisOfUnit();
+        // brokerage-agreement BR-3(d): the landlord's account is a staff account
         accounts.answer(OWNER, false);
         assertEquals(List.of("reasonGroups.OWNER"), activationRefusedFields(today));
         assertNothingActivated();

@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-/** The eligible owners in a set; every call is recorded with its ids. */
+/** The accounts of a set that hold no staff role (none unless set eligible); every call is recorded with its ids. */
 public final class InMemoryOwnerEligibilityPort implements OwnerEligibilityPort {
 
     private final Set<String> eligible = new HashSet<>();
@@ -26,12 +26,12 @@ public final class InMemoryOwnerEligibilityPort implements OwnerEligibilityPort 
     }
 
     @Override
-    public Set<String> eligibleOwners(Collection<String> userIds) {
-        calls.add("eligibleOwners " + List.copyOf(userIds));
+    public Set<String> nonStaffAccounts(Collection<String> userIds) {
+        calls.add("nonStaffAccounts " + List.copyOf(userIds));
         return userIds.stream().filter(eligible::contains).collect(Collectors.toUnmodifiableSet());
     }
 
-    /** The calls made so far, as "eligibleOwners [ids]", in order. */
+    /** The calls made so far, as "nonStaffAccounts [ids]", in order. */
     public List<String> calls() {
         return List.copyOf(calls);
     }

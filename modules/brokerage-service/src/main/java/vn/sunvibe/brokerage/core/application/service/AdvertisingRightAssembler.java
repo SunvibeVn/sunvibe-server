@@ -28,7 +28,7 @@ import java.util.function.Function;
 /**
  * Composes the advertising answer of a set of agreements from their effective state and the facts of other modules
  * (E05-S6 spec S6-D7, S6-D9): one read 1 call for the units of the agreements in effect, one read 1b call for their
- * properties and one owner-eligibility call for the declared owners, whatever the count, and none at all when no
+ * properties and one call for the accounts of the declared owners, whatever the count, and none at all when no
  * agreement is in effect (an answer of any other state needs no fact). The staff detail and the published set answer
  * both use it, so the two forms run one code path. A failing port's exception reaches the caller: no answer is made
  * without its facts (ADR-012, "an error of a port fails closed").
@@ -67,7 +67,7 @@ public class AdvertisingRightAssembler {
                 .filter(agreement -> AdvertisingRightPolicy.needsConditions(agreement, now)).toList();
         Map<String, UnitBasisFacts> units = new HashMap<>();
         Map<String, PropertyOwnerFacts> properties = new HashMap<>();
-        Set<String> eligible = Set.of();
+        Set<String> nonStaff = Set.of();
         if (!inEffect.isEmpty()) {
             read1.apply(inEffect.stream().map(BrokerageAgreement::getUnitId).distinct().toList())
                     .forEach(unit -> units.put(unit.unitId(), unit));
@@ -78,23 +78,25 @@ public class AdvertisingRightAssembler {
             List<String> declared = properties.values().stream().map(PropertyOwnerFacts::declaredOwnerIdOrNull)
                     .filter(Objects::nonNull).distinct().toList();
             if (!declared.isEmpty()) {
-                eligible = owners.eligibleOwners(declared);
+                nonStaff = owners.nonStaffAccounts(declared);
             }
         }
-        Set<String> eligibleOwners = eligible;
+        Set<String> nonStaffAccounts = nonStaff;
         return effective.stream().map(agreement -> {
             ConditionFacts facts = AdvertisingRightPolicy.needsConditions(agreement, now)
-                    ? conditionFacts(agreement, units, properties, eligibleOwners) : null;
+                    ? conditionFacts(agreement, units, properties, nonStaffAccounts) : null;
             return view(agreement, AdvertisingRightPolicy.answer(agreement, now, facts));
         }).toList();
     }
 
     /**
      * The facts of the version that counts: its basis intake as an entry of the unit in read 1 (none when the intake is
-     * no longer an entry, E05-S6b S6b-D1), the property's owner data of read 1b and the declared owner's eligibility.
+     * no longer an entry, E05-S6b S6b-D1), the property's owner data of read 1b and whether the declared owner's account is
+     * no staff account.
      */
     private static ConditionFacts conditionFacts(BrokerageAgreement agreement, Map<String, UnitBasisFacts> units,
-                                                 Map<String, PropertyOwnerFacts> properties, Set<String> eligible) {
+                                                 Map<String, PropertyOwnerFacts> properties,
+                                                 Set<String> nonStaffAccounts) {
         AgreementVersion counts = AdvertisingRightPolicy.versionThatCountsOrNull(agreement);
         UnitBasisFacts unit = units.get(agreement.getUnitId());
         UnitBasisFacts.Entry entry = unit == null || counts == null ? null : unit.entries().stream()
@@ -106,7 +108,7 @@ public class AdvertisingRightAssembler {
         EligibilityPolicy.Owner owner = new EligibilityPolicy.Owner(declared, property == null ? List.of()
                 : property.holdings().stream().map(holding -> new EligibilityPolicy.Holding(holding.userId(),
                         holding.relation(), holding.verification())).toList(),
-                declared != null && eligible.contains(declared));
+                declared != null && nonStaffAccounts.contains(declared));
         return new ConditionFacts(basisEntry, owner, declared);
     }
 

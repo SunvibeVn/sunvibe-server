@@ -4,7 +4,6 @@ import org.junit.jupiter.api.Test;
 import vn.sunvibe.brokerage.core.application.exception.BrokerageNotFoundException;
 import vn.sunvibe.brokerage.core.application.query.EligibilityView;
 import vn.sunvibe.brokerage.core.application.query.EligibilityView.UnitEligibility;
-import vn.sunvibe.brokerage.core.application.shared.external.account.OwnerAccountPort;
 import vn.sunvibe.brokerage.core.application.shared.external.lead.BasisLeadFacts;
 import vn.sunvibe.brokerage.core.application.shared.external.lead.BasisLeadPort;
 import vn.sunvibe.brokerage.core.application.shared.external.property.IntakeBasisFacts;
@@ -19,6 +18,7 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.BrokerageAgreement;
 import vn.sunvibe.brokerage.core.domain.model.agreement.TransactionType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionStatus;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryAgreementRepository;
+import vn.sunvibe.brokerage.core.testsupport.RecordingOwnerAccountPort;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -81,11 +81,9 @@ class EligibilityQueryServiceTest {
         };
     }
 
-    private OwnerAccountPort account(boolean eligible) {
-        return userId -> {
-            calls.add("account " + userId);
-            return eligible;
-        };
+    /** The declared owner's account: no staff account and may sign in, or (false) a staff account. */
+    private RecordingOwnerAccountPort account(boolean answer) {
+        return new RecordingOwnerAccountPort(calls).answer(DECLARED_OWNER, answer);
     }
 
     private long callsStartingWith(String prefix) {
@@ -141,6 +139,23 @@ class EligibilityQueryServiceTest {
                 calls);
     }
 
+    /**
+     * OW-1, US-1 AC-2: a declared owner who cannot sign in and holds no staff role meets brokerage-agreement BR-4; what
+     * property says of a locked account arrives as its own reasons, never as OWNER.
+     */
+    @Test
+    void forLead_landlordCannotSignInNotStaff_eligible() {
+        EligibilityQueryService service = new EligibilityQueryService(lead(SALE), basis(BASIS),
+                new RecordingOwnerAccountPort(calls).cannotSignIn(DECLARED_OWNER), new InMemoryAgreementRepository());
+
+        EligibilityView view = service.forLead(LEAD, VIEWER);
+
+        assertEquals(List.of(new UnitEligibility("U1", "P101", List.of(), false, null),
+                new UnitEligibility("U2", "P102", List.of(UNIT), false, null)), view.units());
+        assertEquals(1, callsStartingWith("account"));
+    }
+
+    /** brokerage-agreement BR-3(d): the declared owner's account is a staff account. */
     @Test
     void forLead_declaredOwner_accountReadOnce() {
         EligibilityQueryService service = new EligibilityQueryService(lead(SALE), basis(BASIS), account(false),

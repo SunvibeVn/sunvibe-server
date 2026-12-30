@@ -48,6 +48,43 @@ class AgreementLandlordStandingApiPostgresTest extends AgreementStopApiTestBase 
 		assertEquals(List.of("view", "create", "edit", "lock for signing", "new draft", "paper record", "activate"), places);
 	}
 
+	/**
+	 * A locked landlord who holds no staff role never has the group OWNER (brokerage-agreement BR-4): each place names BASIS
+	 * and PROPERTY while the account is locked and BASIS alone after the unlock, writes nothing either time, and does its
+	 * work once the confirmation counts again.
+	 */
+	@Test
+	void lockedLandlord_eachPlace_neverOwnerThenBasisThenDone() throws Exception {
+		List<String> places = new ArrayList<>();
+		landlordPlaces(completedHome(unique("Unlocked Landlord Street")), (place, chain, call) -> {
+			Written before = written(chain);
+
+			String status = lock(chain);
+			assertEquals(List.of("BASIS", "PROPERTY"), refusedGroups(place, call.call()), place + ", locked");
+			assertEquals(before, written(chain), place + ", locked");
+
+			unlock(chain, status);
+			assertEquals(List.of("BASIS"), refusedGroups(place, call.call()), place + ", unlocked");
+			assertEquals(before, written(chain), place + ", unlocked");
+
+			confirmationCountsAgain(chain);
+			places.add(place);
+		});
+		assertEquals(List.of("view", "create", "edit", "lock for signing", "new draft", "paper record", "activate"), places);
+	}
+
+	/** The lock of an account does not hide its staff role (brokerage-agreement BR-3(d)): OWNER stays beside the asset's stops. */
+	@Test
+	void lockedStaffLandlord_view_ownerStays() throws Exception {
+		Chain home = completedHome(unique("Staff Landlord Street"));
+		assertEquals(1, jdbc.update("insert into user_roles (user_id, role_id) select ?, id from roles where name = 'SALE'",
+				home.owner().userId()));
+
+		lock(home);
+
+		assertEquals(List.of("BASIS", "PROPERTY", "OWNER"), refusedGroups("view", eligibilityView(home.leadId())));
+	}
+
 	// ==================== the landlord's account ====================
 
 	/** Locks the landlord's account as staff do; answers the status it had. */

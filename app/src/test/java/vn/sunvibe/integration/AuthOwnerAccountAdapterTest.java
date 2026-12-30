@@ -66,4 +66,16 @@ class AuthOwnerAccountAdapterTest {
 
 		assertEquals(List.of("01OWNER", "01OTHER"), calls);
 	}
+
+	/** OW-9, brokerage-agreement BR-4: the landlord's question answers whether the account is staff, not whether it signs in. */
+	@Test
+	void nonStaffAccount_answersTheFactNotTheSignIn() {
+		standing = new OwnerStanding(false, true, 2);
+		assertTrue(adapter.nonStaffAccount("01LOCKED"));
+
+		standing = new OwnerStanding(false, false, 0);
+		assertFalse(adapter.nonStaffAccount("01STAFF"));
+
+		assertEquals(List.of("01LOCKED", "01STAFF"), calls);
+	}
 }
