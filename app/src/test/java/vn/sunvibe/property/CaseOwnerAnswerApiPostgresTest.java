@@ -248,6 +248,29 @@ class CaseOwnerAnswerApiPostgresTest extends CaseAnswerApiTestBase {
 		assertEquals(0, accessRows(asked.leadId(), DENIED));
 	}
 
+	/**
+	 * Pin (property-create paper-owner spec 5.2): for an answer and for the cancellation of either side, evidence that was refused
+	 * says nothing of its side. Who made the record that it named has no part there.
+	 */
+	@Test
+	void decision_creatorOfRefusedRecord_ok() throws Exception {
+		PaperOwnerFixture paper = paperOwners();
+		TestUser creator = staff("Refused Creator", "SALES_MANAGER");
+		Passed winner = selectedHouse("Refused Winner");
+		String refused = paper.record(recordPhone());
+		createdBy(refused, creator);
+		paper.refuse(paper.waiting(intakeId(winner.leadId()), refused), "OTHER_PERSON", "NOT_ASKED", admin.userId());
+		recorded(winner.leadId(), NAME, recordPhone());
+		accepted(manager, winner.leadId());
+		Passed loser = waiting("Refused Loser", paper.record(recordPhone()), 7200);
+		String caseId = paper.pairOpen(intakeId(loser.leadId()), intakeId(winner.leadId()));
+
+		SurveyApiTestSupport.ok(decide(creator, caseId, decision(caseId, "SAME_ASSET", intakeId(winner.leadId()), OTHER)));
+
+		assertEquals(1, answersOf(caseId).size());
+		paperCancelled(creator, winner.leadId());
+	}
+
 	/** Every acceptance of a side counts, not only the one in force: who made the older record may not cancel either. */
 	@Test
 	void cancel_byCreatorOfOlderEvidence_403() throws Exception {

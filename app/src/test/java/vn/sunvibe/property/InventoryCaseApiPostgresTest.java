@@ -587,6 +587,46 @@ class InventoryCaseApiPostgresTest extends IntakeApiTestBase {
 		return new Held(sides.get(0), sides.get(1));
 	}
 
+	/** The account that waits behind a landlord on paper, at one address. */
+	private Held accountBehindPaper(String text) throws Exception {
+		PaperOwnerFixture paper = paperOwners();
+		String address = unique(text);
+		Passed winner = house(address);
+		selected(winner.leadId(), winner.spaceIds());
+		paper.accepted(intakeOf(winner.leadId()), paper.record(recordPhone()), Instant.now().minusSeconds(3600));
+		Passed waiting = ready(address).passed();
+		paper.pairDecided(intakeOf(waiting.leadId()), intakeOf(winner.leadId()));
+		return new Held(winner, waiting);
+	}
+
+	/** Pin (property-create PL-47): nobody has to check an account again, whatever the first side was. */
+	@Test
+	void heldSide_accountBehindPaper_asBefore() throws Exception {
+		Held withdrawn = accountBehindPaper("Account Behind Paper");
+		assertEquals("WAITING", caseState(withdrawn.waiting().leadId()));
+		paperOwners().withdraw(proofIdInForce(withdrawn.winner().leadId()), Instant.now());
+		assertGoesOn(withdrawn.waiting());
+
+		Held closed = accountBehindPaper("Account Behind Closed Paper");
+		assertEquals("WAITING", caseState(closed.waiting().leadId()));
+		close(closed.winner().leadId());
+		assertGoesOn(closed.waiting());
+	}
+
+	/** Pin (property-create PL-47): the first account withdraws by itself, and the one that waits completes. */
+	@Test
+	void heldSide_twoAccounts_asBefore() throws Exception {
+		Pair pair = competing("Two Accounts Street");
+		decided(pair.caseId(), "SAME_ASSET", intakeOf(pair.first().leadId()));
+		assertEquals("WAITING", caseState(pair.second().leadId()));
+		String requestId = jdbc.queryForObject("select request_id from inventory_owner_proofs where id = ?", String.class,
+				proofIdInForce(pair.first().leadId()));
+
+		assertEquals(204, withdraw(pair.first().owner(), requestId, passwordOf(pair.first().owner())).status());
+
+		assertGoesOn(pair.second().passed());
+	}
+
 	/** Pin (property-create paper-owner): the side that waits goes on by itself once the other side is gone. */
 	@Test
 	void heldSide_winnerGone_goesOn() throws Exception {

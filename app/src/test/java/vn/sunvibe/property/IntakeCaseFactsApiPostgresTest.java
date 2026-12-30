@@ -40,6 +40,7 @@ import vn.sunvibe.property.core.application.usecase.intake.OwnerCheckUseCase;
 import vn.sunvibe.property.core.application.usecase.intake.OwnerConfirmationUseCase;
 import vn.sunvibe.property.core.application.usecase.intake.PaperCheckContext;
 import vn.sunvibe.property.core.application.usecase.intake.PaperCheckContextUseCase;
+import vn.sunvibe.property.core.application.usecase.intake.UnitIntakeUseCase;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 import vn.sunvibe.property.core.domain.policy.intake.AddressNormalizer;
@@ -74,6 +75,9 @@ class IntakeCaseFactsApiPostgresTest extends CaseAnswerApiTestBase {
 
 	@Autowired
 	private EligibilityQueryUseCase eligibilities;
+
+	@Autowired
+	private UnitIntakeUseCase unitIntakes;
 
 	@Autowired
 	private IntakeEvaluator evaluator;
@@ -767,6 +771,41 @@ class IntakeCaseFactsApiPostgresTest extends CaseAnswerApiTestBase {
 
 		assertEquals(List.of(blockStatements(fewOfRecord), blockStatements(fewOfAccount), contextStatements(fewOfAccount)),
 				List.of(blockStatements(manyOfRecord), blockStatements(manyOfAccount), contextStatements(manyOfAccount)));
+	}
+
+	private long blockStatements(Passed passed, String caseState) {
+		return counter.count(() -> assertEquals(caseState, blocks.block(passed.leadId(), checker()).caseState()));
+	}
+
+	/** The set read of the units of this lead's home. */
+	private long setReadStatements(Home home) {
+		Set<String> units = Set.copyOf(jdbc.queryForList("select id from units where property_id = ?", String.class, home.propertyId()));
+		return counter.count(() -> assertEquals(units.size(), unitIntakes.forUnits(units).size()));
+	}
+
+	/** This intake waited behind another one that is gone by now. */
+	private void waitedBehindOneThatIsGone(Passed winner, String waitingLeadId) {
+		paperOwners().pairDecided(intakeId(waitingLeadId), intakeId(winner.leadId()));
+		paperOwners().withdraw(proofInForce(winner.leadId()), Instant.now());
+	}
+
+	/** Pin (property-create PL-47): who has to be checked again costs two accounts and the set read of a home no statement. */
+	@Test
+	void heldSide_statementCounts() throws Exception {
+		Passed winner = ofAccount("Facts Held Winner", owner(), true);
+		Passed waiting = ofAccount("Facts Held Waiting", owner(), true);
+		paperOwners().pairDecided(intakeId(waiting.leadId()), intakeId(winner.leadId()));
+		List<Long> counted = new ArrayList<>(List.of(blockStatements(waiting, "WAITING")));
+		paperOwners().withdraw(proofInForce(winner.leadId()), Instant.now());
+		counted.add(blockStatements(waiting, "DECIDED"));
+		Home ofAnAccount = homeOfAccount("Facts Held Account Home", owner());
+		waitedBehindOneThatIsGone(ofAccount("Facts Held Gone", owner(), true), ofAnAccount.leadId());
+		counted.add(setReadStatements(ofAnAccount));
+		Home ofARecord = home("Facts Held Record Home");
+		waitedBehindOneThatIsGone(ofRecord("Held Gone Record"), ofARecord.leadId());
+		counted.add(setReadStatements(ofARecord));
+
+		assertEquals(List.of(34L, 34L, 19L, 20L), counted);
 	}
 
 	private IntakeActor checker() {
