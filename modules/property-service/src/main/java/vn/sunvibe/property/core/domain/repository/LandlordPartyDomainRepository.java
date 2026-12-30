@@ -39,6 +39,9 @@ public interface LandlordPartyDomainRepository {
     /** The row under a FOR NO KEY UPDATE lock, read after the lock is taken (paper-owner spec 6.1). */
     Optional<LandlordParty> lockById(LandlordPartyId id);
 
+    /** {@link #lockById} that waits for nobody: empty as well when another transaction holds the row. */
+    Optional<LandlordParty> tryLockById(LandlordPartyId id);
+
     /**
      * The row under a FOR SHARE lock, read after the lock is taken: whoever completes or restores on the record's evidence
      * keeps it as it is, and lets others do the same (property-create paper-owner spec 6.1).
@@ -99,4 +102,13 @@ public interface LandlordPartyDomainRepository {
 
     /** When somebody last finished a recheck of the contact, whichever contact it left; empty when nobody ever did. */
     Optional<Instant> lastRecheckAt(LandlordPartyId id);
+
+    /**
+     * The next records after this id that are not discarded, that nobody uses and that no evidence in force names, in the order
+     * of the ids. Without a lock, so whoever acts on one asks again.
+     */
+    List<String> findUnused(String afterId, int limit);
+
+    /** The next records after this id that were discarded by then and still have a name or a phone, as {@link #findUnused}. */
+    List<String> findToForget(Instant discardedBy, String afterId, int limit);
 }

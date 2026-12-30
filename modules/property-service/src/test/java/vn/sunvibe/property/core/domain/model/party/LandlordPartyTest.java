@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -166,6 +167,32 @@ class LandlordPartyTest {
         assertEquals(1L, discarded.getVersion());
         assertEquals(LATER, discarded.getUpdatedAt());
         assertNull(discarded.getForgottenAt());
+    }
+
+    /** Both contacts and who typed them; the rest says what the record was (BR-23). */
+    @Test
+    void forgotten_discardedRecord_erasesEveryValue() {
+        LandlordParty stored = LandlordParty.load(ID, NAME, PHONE, LandlordPartyState.STOPPED, 2, null, null, "Landlord Two",
+                "+84900000002", CREATOR, CREATOR, CREATOR, CREATOR, CREATOR, NOW, null, 5L, NOW, NOW);
+
+        LandlordParty forgotten = stored.forgotten(LATER);
+
+        assertEquals(List.of(), Stream.of(forgotten.getFullName(), forgotten.getPhone(), forgotten.getPendingName(),
+                forgotten.getPendingPhone(), forgotten.getNameByUserId(), forgotten.getPhoneByUserId(),
+                forgotten.getPendingNameByUserId(), forgotten.getPendingPhoneByUserId()).filter(Objects::nonNull).toList());
+        assertEquals(LATER, forgotten.getForgottenAt());
+        assertEquals(NOW, forgotten.getDiscardedAt());
+        assertEquals(LandlordPartyState.STOPPED, forgotten.getState());
+        assertEquals(2, forgotten.getStops());
+        assertEquals(CREATOR, forgotten.getCreatedByUserId());
+        assertEquals(6L, forgotten.getVersion());
+        assertEquals(LATER, forgotten.getUpdatedAt());
+    }
+
+    @Test
+    void forgotten_recordThatIsNotDiscarded_throws() {
+        assertThrows(IllegalStateException.class, () -> LandlordParty.create(ID, NAME, PHONE, CREATOR, NOW).forgotten(LATER));
+        assertThrows(IllegalStateException.class, () -> inUse(NOW, null).forgotten(LATER));
     }
 
     // ==================== once somebody verified it (property-create paper-owner spec 4.4) ====================

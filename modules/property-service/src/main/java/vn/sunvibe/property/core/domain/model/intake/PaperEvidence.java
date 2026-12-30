@@ -15,8 +15,8 @@ import java.util.List;
  * @param partyId              the landlord record the evidence names
  * @param partyStops           how often that landlord had stopped everything when the evidence was recorded
  * @param fileReference        where the paper is kept
- * @param nameOnDocumentOrNull what the recorder typed; cleared when the evidence is accepted, and later by a job
- * @param typedPhoneOrNull     as the name
+ * @param nameOnDocumentOrNull what the recorder typed; cleared when the evidence is accepted, or by a job some time after its end
+ * @param typedPhoneOrNull     as the name, and always together with it
  * @param numbersUsed          the numbers a checker called, in the order of {@link CheckNumber}; empty without a call
  * @param leadSentByOrNull     who sent the lead by the landlord's word: a name of {@code LeadSender}, or {@code NOT_ASKED}
  * @param correctedAtOrNull    when a corrected copy took the place of this evidence
@@ -64,6 +64,13 @@ public record PaperEvidence(String partyId, int partyStops, PaperDocumentType do
         return new PaperEvidence(partyId, partyStops, documentType, documentDate, fileReference, nameOnDocumentOrNull,
                 typedPhoneOrNull, recordedByUserId, recordedAt, checkMethodOrNull, numbersUsed, leadSentByOrNull,
                 refusalReasonOrNull, correctedAtOrNull, now, userId, basis, typedClearedAtOrNull);
+    }
+
+    /** Without what the recorder typed; the name and the phone go together. */
+    PaperEvidence typedCleared(Instant now) {
+        return new PaperEvidence(partyId, partyStops, documentType, documentDate, fileReference, null, null, recordedByUserId,
+                recordedAt, checkMethodOrNull, numbersUsed, leadSentByOrNull, refusalReasonOrNull, correctedAtOrNull,
+                cancelledAtOrNull, cancelledByUserIdOrNull, cancelBasisOrNull, now);
     }
 
     /** Nothing of the paper, the landlord or the staff is ever printed. */

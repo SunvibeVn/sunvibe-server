@@ -177,14 +177,18 @@ public record PaperCheckContext(
      * @param otherOpenLeadsOfPhone         the other open leads of the lead's phone that the caller can see
      * @param otherOwnersOnPhone            those whose live proof or result names another owner
      * @param evidencesOnLead               how often evidence was recorded on this lead
-     * @param numbersOnLead                 how many different landlord's phones that evidence had
+     * @param numbersOnLead                 how many different landlord's phones that evidence had at least: one whose phone was
+     *                                      erased counts by its landlord record
      * @param staffPhonesRefusedOnLead      how often a phone that somebody gave on this lead was refused as a staff phone
      * @param discardedRecordsWithPhone     records nobody used that had this landlord's phone
      * @param otherIntakesWithFileReference other intakes with evidence of the same paper file
      */
     @Schema(name = "PaperCheckSignals")
     public record Signals(long recordProofs, long recordRefusals, long recorderProofs, long recorderRefusals,
-                          long otherOpenLeadsOfPhone, long otherOwnersOnPhone, long evidencesOnLead, long numbersOnLead,
+                          long otherOpenLeadsOfPhone, long otherOwnersOnPhone, long evidencesOnLead,
+                          @Schema(description = "How many different landlord's phones the evidence recorded on this lead had, at "
+                                  + "least: evidence whose phone was erased after its time counts by its landlord record")
+                          long numbersOnLead,
                           long staffPhonesRefusedOnLead, long discardedRecordsWithPhone, long otherIntakesWithFileReference) {
     }
 

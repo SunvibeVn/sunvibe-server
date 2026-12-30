@@ -13,8 +13,10 @@ import vn.sunvibe.property.core.infrastructure.persistence.mapper.manual.IntakeE
 import vn.sunvibe.property.core.infrastructure.persistence.repository.intake.OwnerProofJpaRepository;
 import vn.sunvibe.property.core.infrastructure.persistence.repository.intake.OwnerProofJpaRepository.LeadTimeRow;
 
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -32,6 +34,33 @@ public class OwnerProofRepositoryAdapter implements OwnerProofDomainRepository {
                set phrase_failed_attempts = phrase_failed_attempts + 1
              where id = ? and phrase_hash is not null and phrase_failed_attempts < ?
             returning phrase_failed_attempts
+            """;
+
+    private static final String LEADS_WITH_WAITING_PAPER = """
+            select distinct lead_id from inventory_owner_proofs
+            where party_id is not null and owner_check = 'REQUIRED' and withdrawn_at is null and voided_at is null and lead_id > ?
+            order by lead_id limit ?
+            """;
+    /**
+     * When evidence p of the record r was over. Its counter is the number of stops before it, so the next entry of a stop is the
+     * one that killed it. The clean-up line of scripts/ops/landlord-path-status.sql asks the same.
+     */
+    private static final String ENDED_AT = """
+            least(p.withdrawn_at, p.voided_at, case when p.party_stops < r.stops then (
+                select h.occurred_at from landlord_party_history h where h.party_id = p.party_id and h.type = 'STOPPED'
+                order by h.occurred_at, h.id offset p.party_stops limit 1) end)
+            """;
+    private static final String ENDS = "select p.id, " + ENDED_AT + """
+             as ended_at from inventory_owner_proofs p join landlord_parties r on r.id = p.party_id
+            where p.id = any (?)
+            """;
+    /** Nothing is over before it was recorded, which keeps the read on idx_inventory_owner_proofs_typed_recorded_at. */
+    private static final String OVER_WITH_TYPED = """
+            select p.id from inventory_owner_proofs p join landlord_parties r on r.id = p.party_id
+            where p.typed_phone is not null and (p.withdrawn_at is not null or p.voided_at is not null) and p.id > ?
+                and p.recorded_at <= ? and\s""" + ENDED_AT + """
+             <= ?
+            order by p.id limit ?
             """;
 
     /** The id of no proof. */
@@ -57,6 +86,11 @@ public class OwnerProofRepositoryAdapter implements OwnerProofDomainRepository {
     @Override
     public Optional<OwnerProof> lockById(String id) {
         return jpaRepository.lockForUpdate(id).flatMap(jpaRepository::findById).map(this::read);
+    }
+
+    @Override
+    public Optional<OwnerProof> tryLockById(String id) {
+        return jpaRepository.tryLockForUpdate(id).flatMap(jpaRepository::findById).map(this::read);
     }
 
     @Override
@@ -185,6 +219,31 @@ public class OwnerProofRepositoryAdapter implements OwnerProofDomainRepository {
     public int countWrongPhrase(String id, int limit) {
         List<Integer> attempts = jdbc.queryForList(COUNT_WRONG_PHRASE, Integer.class, id, limit);
         return attempts.isEmpty() ? 0 : attempts.getFirst();
+    }
+
+    @Override
+    public List<String> findLeadsWithWaitingPaper(String afterLeadId, int limit) {
+        return jdbc.queryForList(LEADS_WITH_WAITING_PAPER, String.class, afterLeadId, limit);
+    }
+
+    @Override
+    public Map<String, Instant> findEnds(Collection<String> ids) {
+        Map<String, Instant> ends = new HashMap<>();
+        if (!ids.isEmpty()) {
+            jdbc.query(ENDS, row -> {
+                Timestamp endedAt = row.getTimestamp("ended_at");
+                if (endedAt != null) {
+                    ends.put(row.getString("id"), endedAt.toInstant());
+                }
+            }, (Object) ids.toArray(String[]::new));
+        }
+        return ends;
+    }
+
+    @Override
+    public List<String> findOverWithTyped(Instant overBy, String afterId, int limit) {
+        Timestamp by = Timestamp.from(overBy);
+        return jdbc.queryForList(OVER_WITH_TYPED, String.class, afterId, by, by, limit);
     }
 
     private OwnerProof read(OwnerProofEntity entity) {

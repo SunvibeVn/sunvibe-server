@@ -109,6 +109,18 @@ public final class LandlordParty {
     }
 
     /**
+     * Some time after the discard its name and phone are erased, with who typed them (BR-23). That there was a record, what
+     * became of it and who made it stays.
+     */
+    public LandlordParty forgotten(Instant now) {
+        if (discardedAt == null || forgottenAt != null) {
+            throw new IllegalStateException("Only a discarded landlord record is forgotten, and once.");
+        }
+        return new LandlordParty(id, null, null, state, stops, null, null, null, null, createdByUserId, null, null, null, null,
+                discardedAt, now, version + 1, createdAt, now);
+    }
+
+    /**
      * A verified contact is changed by a manager, and a record with one, or with a recheck due, is never discarded. A discarded
      * record stays as it is.
      */

@@ -74,6 +74,16 @@ class LiveProofs {
         return live;
     }
 
+    /** The ids of the rows among these whose source no longer counts. */
+    Set<String> rowsWithoutSource(Collection<InventoryIntake> rows) {
+        if (rows.isEmpty()) {
+            return Set.of();
+        }
+        Map<String, SourceFacts> facts = sourceFacts(rows.stream().map(InventoryIntake::getLeadId).collect(Collectors.toSet()));
+        return rows.stream().filter(row -> !CurrentRowPolicy.sourceLive(row, facts.get(row.getLeadId())))
+                .map(InventoryIntake::getId).collect(Collectors.toSet());
+    }
+
     /** Each lead by its id, as {@link IntakeEvaluator#read} finds its rows and the proof of the current one. */
     Map<String, OfLead> ofLeads(Set<String> leadIds) {
         if (leadIds.isEmpty()) {
