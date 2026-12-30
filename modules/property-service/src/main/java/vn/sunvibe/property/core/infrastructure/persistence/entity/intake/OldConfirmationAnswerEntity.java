@@ -75,4 +75,13 @@ public class OldConfirmationAnswerEntity {
     public String toString() {
         return "OldConfirmationAnswerEntity[" + id + "]";
     }
+
+    /** Lombok fills this builder; its own text would show the basis. */
+    public static class OldConfirmationAnswerEntityBuilder {
+
+        @Override
+        public String toString() {
+            return "OldConfirmationAnswerEntityBuilder[hidden]";
+        }
+    }
 }

@@ -78,7 +78,7 @@ Each line has to be true, with its evidence in the record:
    | `ACQUISITION_WORK_NOTICE_ENABLED` | `false` | `false` | step 5 of section 9 |
 
    `AUTH_TERMS_ALLOW_DRAFT` and the web app's `NEXT_PUBLIC_AUTH_ALLOW_DRAFT_LEGAL` are never set in production.
-8. The owner has read the twenty-one migrations of the landlord record (C3 names them) and the record holds the date: that
+8. The owner has read the twenty-two migrations of the landlord record (C3 names them) and the record holds the date: that
    read is due before the first real data (SV-353).
 9. **PostgreSQL logs an error with its message alone.** `docker/test-env/compose.yaml` starts it with
    `log_error_verbosity=terse`, `log_min_error_statement=panic` and `log_parameter_max_length_on_error=0`: no detail line,
@@ -311,15 +311,18 @@ on this database again. Fix forward; never put a `NOT NULL` back on `properties`
 ### C3. Before the migrations of the landlord record (SV-353)
 
 Only for a database that already holds rows; on an empty one these files meet none. They are the eighteen files from
-`create_landlord_parties` to `index_inventory_access_logs_landlord_user`, and three later ones that only add constraints:
-`add_landlord_parties_forgotten_check`, `add_inventory_owner_proofs_end_checks` and `validate_landlord_end_checks`. Their
-heads say what each one locks. Tests ran them on throw-away PostgreSQL 17 databases; nothing here ran on a production host.
+`create_landlord_parties` to `index_inventory_access_logs_landlord_user`, three later ones that only add constraints:
+`add_landlord_parties_forgotten_check`, `add_inventory_owner_proofs_end_checks` and `validate_landlord_end_checks`, and
+`create_inventory_old_confirmation_answers`, which makes one new table. Their heads say what each one locks. Tests ran them on
+throw-away PostgreSQL 17 databases; nothing here ran on a production host.
 
 Which script runs before the start depends on the database. Without the table `landlord_parties` the eighteen are still to
 come: `landlord-schema-preflight.sql`, as below. With that table and without the constraint
-`chk_landlord_parties_forgotten_empty` only the three and what follows them are: `landlord-path-status.sql`, and its lines
+`chk_landlord_parties_forgotten_empty` the three and the new table are: `landlord-path-status.sql`, and its lines
 `forgotten_with_a_value`, `corrected_not_voided` and `typed_value_alone` have to say 0, or the third file fails and the start
-ends. Another number goes to the hub; nothing is repaired by hand.
+ends. Another number goes to the hub; nothing is repaired by hand. With that constraint only the new table is still to come,
+and no count is needed before it: it reads no row, waits at most 5 seconds for whoever writes evidence, and can be made while
+the nightly backup runs.
 
 1. **Before.** Where the database holds real data, the owner has read the files that are to come and the record holds the date;
    otherwise stop here (SV-353). Then `q landlord-schema-preflight.sql` and keep the output. A line `STOP from 100000`
@@ -406,8 +409,9 @@ Nobody writes an owner, an `OWNER` row or a `proof_id` by hand to bring them to 
 of what went wrong.
 
 **Once a month, while it is on.** `q landlord-path-status.sql`. When `leads_tried_after_a_yes_45_days` is above 0, the same person
-runs `q leads-tried-after-a-yes.sql` and gives its answer to one ADMIN as a file, which is deleted once they have gone through
-it. The list goes into no ticket, chat or log.
+runs `q leads-tried-after-a-yes.sql` and gives its answer to one ADMIN as a file. The ADMIN opens the check of each lead on it;
+a lead they had a part in answers 403 and goes to another checker who had none. Then the file is deleted. The list goes into no
+ticket, chat or log.
 
 **In an incident.** `false` and a restart is the first step. After it nobody records new evidence, while checks,
 cancellations, withdrawals and reads go on. An intake that is on paper stays on paper, and nothing is deleted.

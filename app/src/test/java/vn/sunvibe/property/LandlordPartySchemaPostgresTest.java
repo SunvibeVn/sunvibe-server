@@ -144,6 +144,7 @@ class LandlordPartySchemaPostgresTest {
 	private final List<String> findings = new ArrayList<>();
 	private JdbcTemplate jdbc;
 	private MigrationVersion beforeEndFiles;
+	private MigrationVersion beforeAnswerFiles;
 	private List<Map<String, Object>> proofsBefore;
 	private List<Map<String, Object>> ownersBefore;
 	private List<Map<String, Object>> ownershipsBefore;
@@ -601,7 +602,7 @@ class LandlordPartySchemaPostgresTest {
 	/** A server that does not know the table goes on writing records and evidence as it did. */
 	@Test
 	void oldConfirmationAnswers_oldServersRows_pass() {
-		assertOldServersRowsPass("old_answers", migrations.get(END_FILES.getLast()).getVersion(), ANSWER_FILES);
+		assertOldServersRowsPass("old_answers", beforeAnswerFiles, ANSWER_FILES);
 	}
 
 	@Test
@@ -1166,6 +1167,9 @@ class LandlordPartySchemaPostgresTest {
 			}
 			if (END_FILES.stream().noneMatch(migrations::containsKey)) {
 				beforeEndFiles = migration.getVersion();
+			}
+			if (ANSWER_FILES.stream().noneMatch(migrations::containsKey)) {
+				beforeAnswerFiles = migration.getVersion();
 			}
 		}
 		Stream.of(FILES, END_FILES, ANSWER_FILES).flatMap(List::stream)
