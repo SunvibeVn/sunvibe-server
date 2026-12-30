@@ -281,6 +281,45 @@ abstract class AgreementStopApiTestBase extends IntakeApiTestBase {
 				rowVersion(agreementId), "versionNo", versionNo));
 	}
 
+	/**
+	 * A home whose landlord is a landlord record (brokerage-agreement BR-4). {@code chain.owner()} is the account that
+	 * completed the intake; it owns nothing afterwards.
+	 */
+	record RecordHome(Chain chain, String partyId) {
+	}
+
+	/** {@link #completedHome} with its result moved to this record, whose evidence was accepted an hour ago; no agreement. */
+	RecordHome recordHomeCompleted(String partyId) throws Exception {
+		Chain home = completedHome(unique("Record Street"));
+		paperOwners().paperResult(home.leadId(), partyId, Instant.now().minusSeconds(3600));
+		return new RecordHome(home, partyId);
+	}
+
+	/** The home of a new record with the Sale's complete draft on its unit. */
+	RecordHome recordHomeDrafted(LocalDate start, LocalDate end) throws Exception {
+		return recordHomeDrafted(paperOwners().record(recordPhone()), start, end);
+	}
+
+	/** {@link #recordHomeDrafted(LocalDate, LocalDate)} of a record that exists already. */
+	RecordHome recordHomeDrafted(String partyId, LocalDate start, LocalDate end) throws Exception {
+		Chain home = recordHomeCompleted(partyId).chain();
+		Chain chain = withAgreement(home, create(sale, home.leadId(), home.unitId()));
+		saveComplete(chain.agreementId(), start, end);
+		return new RecordHome(chain, partyId);
+	}
+
+	/** The home of a new record, its agreement signed on paper and in effect from today for six months. */
+	RecordHome recordHomeActivated() throws Exception {
+		RecordHome home = recordHomeDrafted(today(), today().plusMonths(6));
+		String id = home.chain().agreementId();
+		send(id);
+		Result signed = signedOnPaper(id, 1);
+		assertEquals(204, signed.status(), signed.rawBody());
+		Result activated = activatedOnPaper(manager, id, 1);
+		assertEquals(204, activated.status(), activated.rawBody());
+		return home;
+	}
+
 	/** The activation of a version on the paper basis: this caller called the landlord just now. */
 	Result activatedOnPaper(TestUser caller, String agreementId, int versionNo) throws Exception {
 		Map<String, Object> body = new LinkedHashMap<>();

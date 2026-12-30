@@ -13,6 +13,7 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.BrokerageAgreement;
 import vn.sunvibe.brokerage.core.domain.model.agreement.MandatoryFee;
 import vn.sunvibe.brokerage.core.domain.model.agreement.TermsDeposit;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionTerms;
+import vn.sunvibe.brokerage.core.domain.model.owner.OwnerRef;
 import vn.sunvibe.brokerage.core.domain.policy.advertising.AdvertisingRightPolicy;
 import vn.sunvibe.brokerage.core.domain.policy.advertising.AdvertisingRightPolicy.ConditionFacts;
 import vn.sunvibe.brokerage.core.domain.policy.eligibility.EligibilityPolicy;
@@ -28,10 +29,10 @@ import java.util.function.Function;
 /**
  * Composes the advertising answer of a set of agreements from their effective state and the facts of other modules
  * (E05-S6 spec S6-D7, S6-D9): one read 1 call for the units of the agreements in effect, one read 1b call for their
- * properties and one call for the accounts of the declared owners, whatever the count, and none at all when no
- * agreement is in effect (an answer of any other state needs no fact). The staff detail and the published set answer
- * both use it, so the two forms run one code path. A failing port's exception reaches the caller: no answer is made
- * without its facts (ADR-012, "an error of a port fails closed").
+ * properties and one call for the owners that are accounts, whatever the count. No call for the accounts when landlord
+ * records own every home, and none at all when no agreement is in effect (an answer of any other state needs no fact).
+ * The staff detail and the published set answer both use it, so the two forms run one code path. A failing port's
+ * exception reaches the caller: no answer is made without its facts (ADR-012, "an error of a port fails closed").
  */
 @Component
 @RequiredArgsConstructor
@@ -75,10 +76,12 @@ public class AdvertisingRightAssembler {
             if (!propertyIds.isEmpty()) {
                 bases.ownersOf(propertyIds).forEach(property -> properties.put(property.propertyId(), property));
             }
-            List<String> declared = properties.values().stream().map(PropertyOwnerFacts::declaredOwnerIdOrNull)
-                    .filter(Objects::nonNull).distinct().toList();
-            if (!declared.isEmpty()) {
-                nonStaff = owners.nonStaffAccounts(declared);
+            // brokerage-agreement BR-4: only an account is asked about; a landlord record is none
+            List<String> accounts = properties.values().stream()
+                    .map(property -> EligibilityOwnerAssembler.refOrNull(property.ownerOrNull())).filter(Objects::nonNull)
+                    .map(OwnerRef::userIdOrNull).filter(Objects::nonNull).distinct().toList();
+            if (!accounts.isEmpty()) {
+                nonStaff = owners.nonStaffAccounts(accounts);
             }
         }
         Set<String> nonStaffAccounts = nonStaff;
@@ -91,8 +94,8 @@ public class AdvertisingRightAssembler {
 
     /**
      * The facts of the version that counts: its basis intake as an entry of the unit in read 1 (none when the intake is
-     * no longer an entry, E05-S6b S6b-D1), the property's owner data of read 1b and whether the declared owner's account is
-     * no staff account.
+     * no longer an entry, E05-S6b S6b-D1), the property's owner data of read 1b and, for an owner with an account, whether
+     * that is no staff account.
      */
     private static ConditionFacts conditionFacts(BrokerageAgreement agreement, Map<String, UnitBasisFacts> units,
                                                  Map<String, PropertyOwnerFacts> properties,
@@ -103,13 +106,9 @@ public class AdvertisingRightAssembler {
                 .filter(candidate -> candidate.intakeId().equals(counts.getBasisIntakeId())).findFirst().orElse(null);
         EligibilityPolicy.Basis basisEntry = entry == null ? null : new EligibilityPolicy.Basis(entry.state(),
                 List.of(new EligibilityPolicy.BasisUnit(agreement.getUnitId(), entry.unitReasons())));
-        PropertyOwnerFacts property = unit == null ? null : properties.get(unit.propertyId());
-        String declared = property == null ? null : property.declaredOwnerIdOrNull();
-        EligibilityPolicy.Owner owner = new EligibilityPolicy.Owner(declared, property == null ? List.of()
-                : property.holdings().stream().map(holding -> new EligibilityPolicy.Holding(holding.userId(),
-                        holding.relation(), holding.verification())).toList(),
-                declared != null && nonStaffAccounts.contains(declared));
-        return new ConditionFacts(basisEntry, owner, declared);
+        EligibilityPolicy.Owner owner = EligibilityOwnerAssembler.ofProperty(
+                unit == null ? null : properties.get(unit.propertyId()), nonStaffAccounts);
+        return new ConditionFacts(basisEntry, owner, owner.ownerOrNull());
     }
 
     private static AdvertisingRightView view(BrokerageAgreement agreement, AdvertisingRight right) {

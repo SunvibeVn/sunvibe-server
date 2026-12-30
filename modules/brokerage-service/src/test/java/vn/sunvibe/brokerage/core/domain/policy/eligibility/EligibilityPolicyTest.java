@@ -1,6 +1,8 @@
 package vn.sunvibe.brokerage.core.domain.policy.eligibility;
 
 import org.junit.jupiter.api.Test;
+import vn.sunvibe.brokerage.core.domain.model.eligibility.ReasonGroup;
+import vn.sunvibe.brokerage.core.domain.model.owner.OwnerRef;
 import vn.sunvibe.brokerage.core.domain.policy.eligibility.EligibilityPolicy.Basis;
 import vn.sunvibe.brokerage.core.domain.policy.eligibility.EligibilityPolicy.BasisUnit;
 import vn.sunvibe.brokerage.core.domain.policy.eligibility.EligibilityPolicy.Holding;
@@ -10,6 +12,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -24,8 +27,9 @@ import static vn.sunvibe.brokerage.core.domain.model.eligibility.ReasonGroup.UNI
  */
 class EligibilityPolicyTest {
 
-    private static final String OWNER_ID = "U-OWNER";
-    private static final Owner OK = new Owner(OWNER_ID, List.of(new Holding(OWNER_ID, "OWNER", "UNVERIFIED")), true);
+    private static final OwnerRef LANDLORD = OwnerRef.user("U-OWNER");
+    private static final OwnerRef RECORD = OwnerRef.party("P-OWNER");
+    private static final Owner OK = new Owner(LANDLORD, List.of(new Holding(LANDLORD, "OWNER", "UNVERIFIED")), true);
 
     @Test
     void reasonGroups_usableBasisNoReasonOwnerPasses_none() {
@@ -73,17 +77,17 @@ class EligibilityPolicyTest {
 
     @Test
     void reasonGroups_ownerChecks_owner() {
-        Holding ownersRow = new Holding(OWNER_ID, "OWNER", "UNVERIFIED");
+        Holding ownersRow = new Holding(LANDLORD, "OWNER", "UNVERIFIED");
         List<Owner> failing = List.of(
                 new Owner(null, List.of(ownersRow), true),
-                new Owner(OWNER_ID, List.of(), true),
-                new Owner(OWNER_ID, List.of(new Holding(OWNER_ID, "CO_OWNER", "UNVERIFIED")), true),
-                new Owner(OWNER_ID, List.of(new Holding(OWNER_ID, "AUTHORIZED_REPRESENTATIVE", "UNVERIFIED")), true),
-                new Owner(OWNER_ID, List.of(ownersRow, new Holding("U-OTHER", "OWNER", "UNVERIFIED")), true),
-                new Owner(OWNER_ID, List.of(new Holding(OWNER_ID, "OWNER", "REJECTED")), true),
-                new Owner(OWNER_ID, List.of(new Holding(OWNER_ID, "SUBLESSOR", "UNVERIFIED")), true),
-                new Owner(OWNER_ID, List.of(new Holding(OWNER_ID, "OWNER", "PENDING")), true),
-                new Owner(OWNER_ID, List.of(ownersRow), false));
+                new Owner(LANDLORD, List.of(), true),
+                new Owner(LANDLORD, List.of(new Holding(LANDLORD, "CO_OWNER", "UNVERIFIED")), true),
+                new Owner(LANDLORD, List.of(new Holding(LANDLORD, "AUTHORIZED_REPRESENTATIVE", "UNVERIFIED")), true),
+                new Owner(LANDLORD, List.of(ownersRow, new Holding(OwnerRef.user("U-OTHER"), "OWNER", "UNVERIFIED")), true),
+                new Owner(LANDLORD, List.of(new Holding(LANDLORD, "OWNER", "REJECTED")), true),
+                new Owner(LANDLORD, List.of(new Holding(LANDLORD, "SUBLESSOR", "UNVERIFIED")), true),
+                new Owner(LANDLORD, List.of(new Holding(LANDLORD, "OWNER", "PENDING")), true),
+                new Owner(LANDLORD, List.of(ownersRow), false));
 
         for (Owner owner : failing) {
             assertEquals(List.of(OWNER), EligibilityPolicy.reasonGroups("U1", usable(unit("U1")), owner),
@@ -93,13 +97,65 @@ class EligibilityPolicyTest {
 
     @Test
     void reasonGroups_ownerUnverifiedOrVerified_passes() {
-        Holding unverified = new Holding(OWNER_ID, "OWNER", "UNVERIFIED");
-        Holding verified = new Holding(OWNER_ID, "OWNER", "VERIFIED");
+        Holding unverified = new Holding(LANDLORD, "OWNER", "UNVERIFIED");
+        Holding verified = new Holding(LANDLORD, "OWNER", "VERIFIED");
         for (List<Holding> holdings : List.of(List.of(unverified), List.of(verified), List.of(unverified, verified))) {
-            Owner owner = new Owner(OWNER_ID, holdings, true);
+            Owner owner = new Owner(LANDLORD, holdings, true);
 
             assertEquals(List.of(), EligibilityPolicy.reasonGroups("U1", usable(unit("U1")), owner),
                     holdings.toString());
+        }
+    }
+
+    /** OW-1 (US-1 AC-2, brokerage-agreement BR-4): an account that is no staff account, whether it can sign in or not. */
+    @Test
+    void reasonGroups_accountNoStaff_noOwnerGroup() {
+        assertEquals(List.of(), groupsOf(new Owner(LANDLORD, List.of(ownerRow(LANDLORD)), true)));
+    }
+
+    /** OW-2 (brokerage-agreement BR-3(d), E-11): a staff account, an unknown one and one auth left out look the same here. */
+    @Test
+    void reasonGroups_accountStaffOrUnknown_owner() {
+        assertEquals(List.of(OWNER), groupsOf(new Owner(LANDLORD, List.of(ownerRow(LANDLORD)), false)));
+    }
+
+    /** OW-3 (brokerage-agreement BR-4): a landlord record is no account, so no answer about an account is needed. */
+    @Test
+    void reasonGroups_recordAloneOnTheHome_noOwnerGroup() {
+        assertEquals(List.of(), groupsOf(new Owner(RECORD, List.of(ownerRow(RECORD)), false)));
+        assertEquals(List.of(), groupsOf(new Owner(RECORD, List.of(new Holding(RECORD, "OWNER", "VERIFIED")), false)));
+    }
+
+    /** OW-4 (brokerage-agreement BR-4, E-5): an owner nobody knows stops the home, two unknown ones included. */
+    @Test
+    void reasonGroups_noOwnerNoRowOrUnknown_owner() {
+        assertEquals(List.of(OWNER), groupsOf(new Owner(null, List.of(ownerRow(RECORD)), true)), "no owner");
+        assertEquals(List.of(OWNER), groupsOf(new Owner(RECORD, List.of(), true)), "no row");
+        assertEquals(List.of(OWNER), groupsOf(new Owner(RECORD, List.of(ownerRow(null)), true)), "a row of nobody known");
+        assertEquals(List.of(OWNER), groupsOf(new Owner(null, List.of(ownerRow(null)), true)), "two unknown owners");
+    }
+
+    /** OW-5 (brokerage-agreement BR-3(e), BR-4): an account and a record with one id string are two landlords. */
+    @Test
+    void reasonGroups_sameIdAnotherType_owner() {
+        OwnerRef recordOfTheSameId = OwnerRef.party(LANDLORD.id());
+
+        assertAll(
+                () -> assertEquals(List.of(OWNER), groupsOf(new Owner(LANDLORD, List.of(ownerRow(recordOfTheSameId)), true)),
+                        "the row of a record on an account's home"),
+                () -> assertEquals(List.of(OWNER), groupsOf(new Owner(recordOfTheSameId, List.of(ownerRow(LANDLORD)), true)),
+                        "the row of an account on a record's home"));
+    }
+
+    /** OW-6 (brokerage-agreement BR-4, E-5): the record must hold the home alone, its row neither rejected nor another's. */
+    @Test
+    void reasonGroups_recordsHomeWithAnotherHolding_owner() {
+        for (Holding another : List.of(ownerRow(OwnerRef.party("P-OTHER")), new Holding(LANDLORD, "CO_OWNER", "UNVERIFIED"),
+                new Holding(LANDLORD, "AUTHORIZED_REPRESENTATIVE", "UNVERIFIED"),
+                new Holding(RECORD, "OWNER", "REJECTED"))) {
+            Owner owner = new Owner(RECORD, List.of(ownerRow(RECORD), another), true);
+
+            assertEquals(List.of(OWNER), groupsOf(owner), another.relation() + " " + another.verification());
         }
     }
 
@@ -107,7 +163,7 @@ class EligibilityPolicyTest {
     void reasonGroups_everyGroup_inDeclarationOrderOnce() {
         Basis basis = new Basis("SUSPENDED",
                 List.of(unit("U1", "UNIT_STOP", "PROPERTY_STOP", "RESTRICTED", "NEW_REASON")));
-        Owner failing = new Owner(OWNER_ID, List.of(), true);
+        Owner failing = new Owner(LANDLORD, List.of(), true);
 
         assertEquals(List.of(BASIS, PROPERTY, UNIT, OWNER), EligibilityPolicy.reasonGroups("U1", basis, failing));
     }
@@ -123,6 +179,15 @@ class EligibilityPolicyTest {
         assertFalse(EligibilityPolicy.assignedSale(null, "S", Set.of("ROLE_SALE")));
         assertFalse(EligibilityPolicy.assignedSale("S", "M", Set.of("ROLE_SALE")));
         assertFalse(EligibilityPolicy.assignedSale("S", "S", Set.of("ROLE_SALES_MANAGER", "ROLE_ADMIN")));
+    }
+
+    /** The groups of a unit whose basis stops nothing, so only this owner can. */
+    private static List<ReasonGroup> groupsOf(Owner owner) {
+        return EligibilityPolicy.reasonGroups("U1", usable(unit("U1")), owner);
+    }
+
+    private static Holding ownerRow(OwnerRef ownerOrNull) {
+        return new Holding(ownerOrNull, "OWNER", "UNVERIFIED");
     }
 
     private static Basis usable(BasisUnit... units) {

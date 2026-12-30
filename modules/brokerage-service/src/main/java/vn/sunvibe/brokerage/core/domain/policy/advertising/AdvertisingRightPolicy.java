@@ -35,15 +35,15 @@ public final class AdvertisingRightPolicy {
     /**
      * The facts of the version that counts, read from other modules.
      *
-     * @param basisEntryOrNull      the version's basis intake as an entry of the unit in read 1, with its state and the
-     *                              unit's reasons; null when it is no entry of the unit (E05-S6b S6b-D1)
-     * @param owner                 the property's owner data of read 1b with the declared owner's account eligibility
-     * @param declaredOwnerIdOrNull the property's declared owner now; null when it has none
+     * @param basisEntryOrNull the version's basis intake as an entry of the unit in read 1, with its state and the unit's
+     *                         reasons; null when it is no entry of the unit (E05-S6b S6b-D1)
+     * @param owner            the property's owner data of read 1b, with whether an owner's account is no staff account
+     * @param ownerOrNull      the property's owner now, an account or a landlord record; null when it is not known
      */
     public record ConditionFacts(EligibilityPolicy.Basis basisEntryOrNull, EligibilityPolicy.Owner owner,
-                                 String declaredOwnerIdOrNull) {
+                                 OwnerRef ownerOrNull) {
 
-        /** brokerage-agreement BR-17: a user id stays out of the text. */
+        /** brokerage-agreement BR-17: whom it names stays out of the text. */
         @Override
         public String toString() {
             return "ConditionFacts[" + basisEntryOrNull + ", " + owner + "]";
@@ -126,7 +126,7 @@ public final class AdvertisingRightPolicy {
     /**
      * E05-S6 spec S6-D7: BASIS alone when the version's basis is no entry of the unit (BR-2, as the commands' rerun
      * answers a basis that is not the lead's latest); else E05-S1's groups on that entry and the owner data, mapped one
-     * to one, plus OWNER when the agreement's owner is no longer the declared owner (BR-1, BR-4).
+     * to one, plus OWNER when the agreement's landlord is not the property's owner now, by type and id (BR-1, BR-4).
      */
     private static Set<AdvertisingReasonGroup> conditionGroups(BrokerageAgreement agreement, ConditionFacts facts) {
         Set<AdvertisingReasonGroup> groups = EnumSet.noneOf(AdvertisingReasonGroup.class);
@@ -138,7 +138,7 @@ public final class AdvertisingRightPolicy {
                 facts.owner())) {
             groups.add(AdvertisingReasonGroup.valueOf(group.name()));
         }
-        if (!OwnerRef.same(agreement.getOwner(), OwnerRef.ofCodeOrNull("USER", facts.declaredOwnerIdOrNull()))) {
+        if (!OwnerRef.same(agreement.getOwner(), facts.ownerOrNull())) {
             groups.add(AdvertisingReasonGroup.OWNER);
         }
         return groups;

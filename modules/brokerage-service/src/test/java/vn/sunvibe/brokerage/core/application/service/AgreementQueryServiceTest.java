@@ -11,6 +11,7 @@ import vn.sunvibe.brokerage.core.application.query.OwnerAgreementsView;
 import vn.sunvibe.brokerage.core.application.query.SurveyTermsView;
 import vn.sunvibe.brokerage.core.application.shared.external.property.IntakeBasisFacts;
 import vn.sunvibe.brokerage.core.application.shared.external.property.IntakeOriginFacts;
+import vn.sunvibe.brokerage.core.application.shared.external.property.OwnerIdentityFacts;
 import vn.sunvibe.brokerage.core.application.shared.external.property.PropertyOwnerFacts;
 import vn.sunvibe.brokerage.core.application.shared.external.property.UnitBasisFacts;
 import vn.sunvibe.brokerage.core.application.shared.external.property.UnitLocationFacts;
@@ -893,8 +894,9 @@ class AgreementQueryServiceTest {
 
     /** Read 1 maps U1 on intake I1 (usable, no reason), read 1b gives P1's owner O, and O is an eligible owner. */
     private void conditionsHold() {
+        OwnerIdentityFacts landlord = new OwnerIdentityFacts("USER", OWNER);
         unitBases.unit(new UnitBasisFacts("U1", "P1", List.of(new UnitBasisFacts.Entry("I1", "USABLE", List.of()))))
-                .owner(new PropertyOwnerFacts("P1", OWNER, List.of(new IntakeBasisFacts.Holding(OWNER, "OWNER",
+                .owner(new PropertyOwnerFacts("P1", landlord, List.of(new IntakeBasisFacts.Holding(landlord, "OWNER",
                         "UNVERIFIED"))));
         eligibility.eligible(OWNER);
     }

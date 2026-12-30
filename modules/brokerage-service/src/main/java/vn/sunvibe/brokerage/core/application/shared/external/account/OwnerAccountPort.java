@@ -16,6 +16,7 @@ public interface OwnerAccountPort {
     /**
      * Asked about the landlord of a home only (brokerage-agreement BR-4): the account exists and holds no staff role,
      * whether it can sign in or not. Property-service judges a locked or deleted account and answers with its own stop.
+     * Never asked about a landlord record, which has no account, or about a landlord that is not known.
      */
     boolean nonStaffAccount(String userId);
 }

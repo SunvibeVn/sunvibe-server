@@ -12,7 +12,7 @@ public interface OwnerEligibilityPort {
 
     /**
      * The ids of those accounts that exist and hold no staff role, whether they can sign in or not; an id with no account
-     * is left out, as {@link OwnerAccountPort#nonStaffAccount} refuses it.
+     * is left out, as {@link OwnerAccountPort#nonStaffAccount} refuses it. The id of a landlord record is never asked about.
      */
     Set<String> nonStaffAccounts(Collection<String> userIds);
 }

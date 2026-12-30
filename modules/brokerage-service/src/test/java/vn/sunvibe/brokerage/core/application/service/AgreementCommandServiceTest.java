@@ -26,6 +26,7 @@ import vn.sunvibe.brokerage.core.application.shared.external.account.PasswordChe
 import vn.sunvibe.brokerage.core.application.shared.external.property.IntakeBasisFacts;
 import vn.sunvibe.brokerage.core.application.shared.external.property.IntakeBasisFacts.Holding;
 import vn.sunvibe.brokerage.core.application.shared.external.property.IntakeBasisFacts.Unit;
+import vn.sunvibe.brokerage.core.application.shared.external.property.OwnerIdentityFacts;
 import vn.sunvibe.brokerage.core.application.usecase.AgreementCreateResult;
 import vn.sunvibe.brokerage.core.application.usecase.StaffViewer;
 import vn.sunvibe.brokerage.core.domain.exception.AgreementContentException;
@@ -105,7 +106,8 @@ class AgreementCommandServiceTest {
     private static final StaffViewer VIEWER = new StaffViewer(SALE, Set.of("ROLE_SALE"));
     private static final LocalDate START = LocalDate.parse("2027-01-01");
     private static final LocalDate END = LocalDate.parse("2027-12-31");
-    private static final List<Holding> HOLDINGS = List.of(new Holding(OWNER, "OWNER", "UNVERIFIED"));
+    private static final OwnerIdentityFacts LANDLORD = new OwnerIdentityFacts("USER", OWNER);
+    private static final List<Holding> HOLDINGS = List.of(new Holding(LANDLORD, "OWNER", "UNVERIFIED"));
     private static final IntakeBasisFacts BASIS = basis("USABLE",
             new Unit("U1", "P101", List.of()), new Unit("U2", "P102", List.of("UNIT_STOP")));
     private static final String AGREEMENT = "01JAGRE0000000000000000001";
@@ -466,7 +468,7 @@ class AgreementCommandServiceTest {
                         NoLockWaits.transaction(), new NoLockWaits(), new InMemoryPhotoConsentWithdrawalRepository())));
 
         calls.clear();
-        bases.basis(LEAD, new IntakeBasisFacts("I2", "P1", "USABLE", BASIS.units(), OWNER, HOLDINGS));
+        bases.basis(LEAD, new IntakeBasisFacts("I2", "P1", "USABLE", BASIS.units(), LANDLORD, HOLDINGS));
         assertEquals(List.of("reasonGroups.BASIS"), refusedDraftFields(service()));
         assertEquals(0, calls.stream().filter(call -> call.startsWith("account")).count());
 
@@ -491,8 +493,9 @@ class AgreementCommandServiceTest {
     @Test
     void editDraft_ownerPartyNoLongerDeclared_owner() {
         storeDraft("U1", AgreementStatus.DRAFTING, VersionStatus.DRAFT);
-        IntakeBasisFacts declaredO2 = new IntakeBasisFacts("I1", "P1", "USABLE", BASIS.units(), "O2",
-                List.of(new Holding("O2", "OWNER", "UNVERIFIED")));
+        OwnerIdentityFacts o2 = new OwnerIdentityFacts("USER", "O2");
+        IntakeBasisFacts declaredO2 = new IntakeBasisFacts("I1", "P1", "USABLE", BASIS.units(), o2,
+                List.of(new Holding(o2, "OWNER", "UNVERIFIED")));
         bases.basis(LEAD, declaredO2);
         accounts.answer("O2", true);
 
@@ -688,7 +691,7 @@ class AgreementCommandServiceTest {
         assertEquals(List.of("reasonGroups.UNIT"), sendRefusedFields());
 
         storeComplete("U1", BrokerageFeeOf.COMPLETE);
-        bases.basis(LEAD, new IntakeBasisFacts("I2", "P1", "USABLE", BASIS.units(), OWNER, HOLDINGS));
+        bases.basis(LEAD, new IntakeBasisFacts("I2", "P1", "USABLE", BASIS.units(), LANDLORD, HOLDINGS));
         assertEquals(List.of("reasonGroups.BASIS"), sendRefusedFields());
 
         bases.basis(LEAD, basis("SUSPENDED", BASIS.units().toArray(Unit[]::new)));
@@ -696,8 +699,9 @@ class AgreementCommandServiceTest {
         accounts.answer(OWNER, false);
         assertEquals(List.of("reasonGroups.BASIS", "reasonGroups.OWNER"), sendRefusedFields());
 
-        bases.basis(LEAD, new IntakeBasisFacts("I1", "P1", "USABLE", BASIS.units(), "O2",
-                List.of(new Holding("O2", "OWNER", "UNVERIFIED"))));
+        OwnerIdentityFacts o2 = new OwnerIdentityFacts("USER", "O2");
+        bases.basis(LEAD, new IntakeBasisFacts("I1", "P1", "USABLE", BASIS.units(), o2,
+                List.of(new Holding(o2, "OWNER", "UNVERIFIED"))));
         accounts.answer("O2", true);
         assertEquals(List.of("reasonGroups.OWNER"), sendRefusedFields());
 
@@ -1237,7 +1241,7 @@ class AgreementCommandServiceTest {
     @Test
     void openDraft_stopped_notEligible() {
         storeAnswered(AGREEMENT, VersionStatus.OWNER_REJECTED, AgreementStatus.DRAFTING);
-        bases.basis(LEAD, new IntakeBasisFacts("I2", "P1", "USABLE", BASIS.units(), OWNER, HOLDINGS));
+        bases.basis(LEAD, new IntakeBasisFacts("I2", "P1", "USABLE", BASIS.units(), LANDLORD, HOLDINGS));
 
         AgreementRefusedException refused = assertThrows(AgreementRefusedException.class,
                 () -> service().openDraft(new AgreementOpenDraftCommand(AGREEMENT, 0L), VIEWER));
@@ -1779,17 +1783,18 @@ class AgreementCommandServiceTest {
         LocalDate today = AgreementVersion.todayInVietnam(clock());
         storeConfirmed(AGREEMENT, new AgreementPeriod(today, today.plusMonths(6)), clock().minus(1, ChronoUnit.HOURS));
 
-        bases.basis(LEAD, new IntakeBasisFacts("I2", "P1", "USABLE", List.of(new Unit(UNIT, "P101", List.of())), OWNER,
+        bases.basis(LEAD, new IntakeBasisFacts("I2", "P1", "USABLE", List.of(new Unit(UNIT, "P101", List.of())), LANDLORD,
                 HOLDINGS));
         assertEquals(List.of("reasonGroups.BASIS"), activationRefusedFields(today));
         bases.basis(LEAD, new IntakeBasisFacts("I1", "P1", "USABLE", List.of(new Unit(UNIT, "P101",
-                List.of("PROPERTY_STOP"))), OWNER, HOLDINGS));
+                List.of("PROPERTY_STOP"))), LANDLORD, HOLDINGS));
         assertEquals(List.of("reasonGroups.PROPERTY"), activationRefusedFields(today));
         bases.basis(LEAD, new IntakeBasisFacts("I1", "P1", "USABLE", List.of(new Unit(UNIT, "P101",
-                List.of("UNIT_STOP"))), OWNER, HOLDINGS));
+                List.of("UNIT_STOP"))), LANDLORD, HOLDINGS));
         assertEquals(List.of("reasonGroups.UNIT"), activationRefusedFields(today));
-        bases.basis(LEAD, new IntakeBasisFacts("I1", "P1", "USABLE", List.of(new Unit(UNIT, "P101", List.of())), OWNER,
-                List.of(new Holding(OWNER, "OWNER", "UNVERIFIED"), new Holding("C1", "CO_OWNER", "UNVERIFIED"))));
+        bases.basis(LEAD, new IntakeBasisFacts("I1", "P1", "USABLE", List.of(new Unit(UNIT, "P101", List.of())), LANDLORD,
+                List.of(new Holding(LANDLORD, "OWNER", "UNVERIFIED"),
+                        new Holding(new OwnerIdentityFacts("USER", "C1"), "CO_OWNER", "UNVERIFIED"))));
         assertEquals(List.of("reasonGroups.OWNER"), activationRefusedFields(today));
         basisOfUnit();
         // brokerage-agreement BR-3(d): the landlord's account is a staff account
@@ -1923,7 +1928,7 @@ class AgreementCommandServiceTest {
         LocalDate today = AgreementVersion.todayInVietnam(clock());
         LocalDate ended = today.minusDays(2);
         bases.basis(LEAD, new IntakeBasisFacts("I1", "P1", "USABLE", List.of(new Unit(UNIT, "P101",
-                List.of("UNIT_STOP"))), OWNER, HOLDINGS));
+                List.of("UNIT_STOP"))), LANDLORD, HOLDINGS));
         storeEnglishNameConfirmed(new AgreementPeriod(ended.minusMonths(6), ended));
         assertEquals(Reason.AGREEMENT_VERSION_PERIOD_ENDED, assertThrows(AgreementRefusedException.class,
                 () -> service().activate(activateCommand(0L, 1, ActivationStatement.VERSION, ended), MANAGER_VIEWER))
@@ -2103,7 +2108,7 @@ class AgreementCommandServiceTest {
 
     /** The basis of {@link #LEAD}: intake I1, usable, mapping {@link #UNIT} with no reason. */
     private void basisOfUnit() {
-        bases.basis(LEAD, new IntakeBasisFacts("I1", "P1", "USABLE", List.of(new Unit(UNIT, "P101", List.of())), OWNER,
+        bases.basis(LEAD, new IntakeBasisFacts("I1", "P1", "USABLE", List.of(new Unit(UNIT, "P101", List.of())), LANDLORD,
                 HOLDINGS));
     }
 
@@ -2264,7 +2269,7 @@ class AgreementCommandServiceTest {
     }
 
     private static IntakeBasisFacts basis(String state, Unit... units) {
-        return new IntakeBasisFacts("I1", "P1", state, List.of(units), OWNER, HOLDINGS);
+        return new IntakeBasisFacts("I1", "P1", state, List.of(units), LANDLORD, HOLDINGS);
     }
 
     private static BrokerageAgreement stored(String id, String basisLeadId, AgreementStatus status,

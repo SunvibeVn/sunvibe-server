@@ -12,6 +12,7 @@ import vn.sunvibe.brokerage.core.application.exception.AgreementRefusedException
 import vn.sunvibe.brokerage.core.application.shared.external.property.IntakeBasisFacts;
 import vn.sunvibe.brokerage.core.application.shared.external.property.IntakeBasisFacts.Holding;
 import vn.sunvibe.brokerage.core.application.shared.external.property.IntakeBasisFacts.Unit;
+import vn.sunvibe.brokerage.core.application.shared.external.property.OwnerIdentityFacts;
 import vn.sunvibe.brokerage.core.application.usecase.AgreementCommandUseCase;
 import vn.sunvibe.brokerage.core.application.usecase.AgreementCreateResult;
 import vn.sunvibe.brokerage.core.application.usecase.StaffViewer;
@@ -89,8 +90,9 @@ class AgreementExpiryStoreServiceTest {
     private final List<String> calls = new ArrayList<>();
     private final InMemoryBasisLeadPort leads = new InMemoryBasisLeadPort(calls).lead(LEAD, SALE, SALE);
     private final InMemoryIntakeBasisPort bases = new InMemoryIntakeBasisPort(calls).basis(LEAD,
-            new IntakeBasisFacts("I1", "P1", "USABLE", List.of(new Unit("U1", "P101", List.of())), OWNER,
-                    List.of(new Holding(OWNER, "OWNER", "UNVERIFIED"))));
+            new IntakeBasisFacts("I1", "P1", "USABLE", List.of(new Unit("U1", "P101", List.of())),
+                    new OwnerIdentityFacts("USER", OWNER),
+                    List.of(new Holding(new OwnerIdentityFacts("USER", OWNER), "OWNER", "UNVERIFIED"))));
     private final RecordingOwnerAccountPort accounts = new RecordingOwnerAccountPort(calls).answer(OWNER, true);
     private final InMemoryAgreementRepository stored = new InMemoryAgreementRepository();
     private final ChangeBeforeLockAgreementRepository agreements = new ChangeBeforeLockAgreementRepository(stored);

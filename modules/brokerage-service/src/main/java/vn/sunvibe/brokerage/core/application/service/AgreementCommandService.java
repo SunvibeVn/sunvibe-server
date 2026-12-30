@@ -203,7 +203,8 @@ public class AgreementCommandService implements AgreementCommandUseCase {
                 .orElseThrow(() -> AgreementRefusedException.notEligible(List.of(ReasonGroup.BASIS)));
         // brokerage-agreement BR-2 to BR-4: the E05-S1 check of the unit reruns here; the command does not trust an
         // earlier eligibility read.
-        List<ReasonGroup> groups = reasonGroups(command.unitId(), basis);
+        EligibilityPolicy.Owner owner = EligibilityOwnerAssembler.ofBasis(basis, accounts);
+        List<ReasonGroup> groups = reasonGroups(command.unitId(), basis, owner);
         if (!groups.isEmpty()) {
             throw AgreementRefusedException.notEligible(groups);
         }
@@ -217,7 +218,7 @@ public class AgreementCommandService implements AgreementCommandUseCase {
         String unitCodeOrNull = basis.units().stream().filter(unit -> unit.unitId().equals(command.unitId()))
                 .findFirst().map(IntakeBasisFacts.Unit::unitCodeOrNull).orElse(null);
         BrokerageAgreement agreement = BrokerageAgreement.create(ids.generateId(), command.unitId(), unitCodeOrNull,
-                basis.propertyId(), type, OwnerRef.user(basis.declaredOwnerIdOrNull()), lead.leadId(), basis.intakeId(),
+                basis.propertyId(), type, owner.ownerOrNull(), lead.leadId(), basis.intakeId(),
                 ids.generateId(), period, actor.userId(), now);
         // Waits for a command that is storing another agreement of the same unit
         lockWaits.boundWait();
@@ -1291,31 +1292,28 @@ public class AgreementCommandService implements AgreementCommandUseCase {
     /**
      * The E05-S1 check rerun on the version's own basis (E05-S3 spec S3-D3 step 7; E05-S5 spec S5-D6 step 6), the groups
      * in their order: BASIS alone when the lead's latest completed intake is not the version's (brokerage-agreement BR-2:
-     * a version rests on one basis, so no owner is read); else the groups the create computes, plus OWNER when the
-     * declared owner of that basis is no longer the agreement's owner party (BR-1, BR-4).
+     * a version rests on one basis, so no owner is read); else the groups the create computes, plus OWNER when the owner
+     * of that basis's home, by type and id, is not the agreement's landlord (BR-1, BR-4). The owner is built once, so an
+     * account is asked about once and a landlord record never.
      */
     private List<ReasonGroup> draftGroups(BrokerageAgreement agreement, AgreementVersion draft, String basisLeadId) {
         IntakeBasisFacts basis = bases.latestBasis(basisLeadId).orElse(null);
         if (basis == null || !basis.intakeId().equals(draft.getBasisIntakeId())) {
             return List.of(ReasonGroup.BASIS);
         }
+        EligibilityPolicy.Owner owner = EligibilityOwnerAssembler.ofBasis(basis, accounts);
         Set<ReasonGroup> groups = EnumSet.noneOf(ReasonGroup.class);
-        groups.addAll(reasonGroups(agreement.getUnitId(), basis));
-        if (!OwnerRef.same(agreement.getOwner(), OwnerRef.ofCodeOrNull("USER", basis.declaredOwnerIdOrNull()))) {
+        groups.addAll(reasonGroups(agreement.getUnitId(), basis, owner));
+        if (!OwnerRef.same(agreement.getOwner(), owner.ownerOrNull())) {
             groups.add(ReasonGroup.OWNER);
         }
         return List.copyOf(groups);
     }
 
-    /** The reason groups of the unit on this basis, as the eligibility read computes them. */
-    private List<ReasonGroup> reasonGroups(String unitId, IntakeBasisFacts basis) {
-        String declared = basis.declaredOwnerIdOrNull();
-        boolean nonStaffAccount = declared != null && accounts.nonStaffAccount(declared);
+    /** The reason groups of the unit on this basis with this owner, as the eligibility read computes them. */
+    private static List<ReasonGroup> reasonGroups(String unitId, IntakeBasisFacts basis, EligibilityPolicy.Owner owner) {
         EligibilityPolicy.Basis policyBasis = new EligibilityPolicy.Basis(basis.state(), basis.units().stream()
                 .map(unit -> new EligibilityPolicy.BasisUnit(unit.unitId(), unit.reasons())).toList());
-        EligibilityPolicy.Owner owner = new EligibilityPolicy.Owner(declared, basis.holdings().stream()
-                .map(holding -> new EligibilityPolicy.Holding(holding.userId(), holding.relation(), holding.verification()))
-                .toList(), nonStaffAccount);
         return EligibilityPolicy.reasonGroups(unitId, policyBasis, owner);
     }
 }

@@ -2,6 +2,7 @@ package vn.sunvibe.brokerage.core.application.service;
 
 import org.junit.jupiter.api.Test;
 import vn.sunvibe.brokerage.core.application.shared.external.property.IntakeBasisFacts;
+import vn.sunvibe.brokerage.core.application.shared.external.property.OwnerIdentityFacts;
 import vn.sunvibe.brokerage.core.application.shared.external.property.PropertyOwnerFacts;
 import vn.sunvibe.brokerage.core.application.shared.external.property.UnitBasisFacts;
 import vn.sunvibe.brokerage.core.application.usecase.AdvertisingPair;
@@ -22,10 +23,12 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.FeeFormula;
 import vn.sunvibe.brokerage.core.domain.model.agreement.FeeFormulaType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.OwnerAnswer;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsent;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsentWithdrawals;
 import vn.sunvibe.brokerage.core.domain.model.agreement.SignedDocument;
 import vn.sunvibe.brokerage.core.domain.model.agreement.TransactionType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionStatus;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionTerms;
+import vn.sunvibe.brokerage.core.domain.model.owner.OwnerRef;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryAgreementRepository;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryBasisLeadAssigneePort;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryOwnerEligibilityPort;
@@ -52,6 +55,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class AdvertisingRightServiceTest {
 
     private static final String OWNER = "O";
+    private static final OwnerIdentityFacts LANDLORD = new OwnerIdentityFacts("USER", OWNER);
+    private static final OwnerIdentityFacts RECORD = new OwnerIdentityFacts("PARTY", "R");
     private static final String LEAD = "L1";
     private static final String A1 = "01JAGREEMENT00000000000001";
     private static final String A2 = "01JAGREEMENT00000000000002";
@@ -162,9 +167,9 @@ class AdvertisingRightServiceTest {
     @Test
     void answers_secondOwnerSinceTheUnitsWereRead_refused() {
         storeInEffect(A1, "U1");
-        unitBases.owner(new PropertyOwnerFacts("P1", OWNER, List.of(
-                new IntakeBasisFacts.Holding(OWNER, "OWNER", "UNVERIFIED"),
-                new IntakeBasisFacts.Holding("ANOTHER", "OWNER", "UNVERIFIED"))));
+        unitBases.owner(new PropertyOwnerFacts("P1", LANDLORD, List.of(
+                new IntakeBasisFacts.Holding(LANDLORD, "OWNER", "UNVERIFIED"),
+                new IntakeBasisFacts.Holding(new OwnerIdentityFacts("USER", "ANOTHER"), "OWNER", "UNVERIFIED"))));
 
         AdvertisingRightView answer = service.answers(List.of(new AdvertisingPair("U1", A1)),
                 List.of(usable("U1", "P1"))).getFirst();
@@ -209,6 +214,57 @@ class AdvertisingRightServiceTest {
         unitBases.failWith(new IllegalStateException("read 1 failed"));
 
         assertThrows(IllegalStateException.class, () -> service.answers(List.of(new AdvertisingPair("U1", A1))));
+    }
+
+    /** AN-6 (brokerage-agreement BR-12): the read of auth fails; the units are given, so no other read is left to fail. */
+    @Test
+    void answers_accountReadFails_noAnswer() {
+        storeInEffect(A1, "U1");
+        eligibility.failWith(new IllegalStateException("read 4 failed"));
+
+        IllegalStateException failed = assertThrows(IllegalStateException.class, () -> service.answers(
+                List.of(new AdvertisingPair("U1", A1)), List.of(usable("U1", "P1"))));
+
+        assertEquals("read 4 failed", failed.getMessage());
+    }
+
+    /** AN-6 (brokerage-agreement BR-12): the read of the owners fails; the units are given, so read 1 is not the one. */
+    @Test
+    void answers_ownershipReadFails_noAnswer() {
+        storeInEffect(A1, "U1");
+        unitBases.failWith(new IllegalStateException("read 1b failed"));
+
+        IllegalStateException failed = assertThrows(IllegalStateException.class, () -> service.answers(
+                List.of(new AdvertisingPair("U1", A1)), List.of(usable("U1", "P1"))));
+
+        assertEquals("read 1b failed", failed.getMessage());
+        assertEquals(List.of("ownersOf [P1]"), unitBases.calls());
+    }
+
+    /** OW-3 (brokerage-agreement BR-4): the home of a landlord record is allowed and auth is asked about accounts only. */
+    @Test
+    void answers_recordHome_noAccountRead() {
+        storeInEffect(A1, "U1", "P1", OwnerRef.party("R"), RECORD);
+
+        assertTrue(service.answers(List.of(new AdvertisingPair("U1", A1))).getFirst().allowed());
+        assertEquals(List.of(), eligibility.calls(), "one record's home");
+
+        storeInEffect(A2, "U2", "P2", OwnerRef.user(OWNER), LANDLORD);
+        assertEquals(List.of(true, true), service.answers(List.of(new AdvertisingPair("U1", A1),
+                new AdvertisingPair("U2", A2))).stream().map(AdvertisingRightView::allowed).toList());
+        assertEquals(List.of("nonStaffAccounts [O]"), eligibility.calls(), "a record's home and an account's");
+    }
+
+    /** OW-4 (brokerage-agreement BR-4): a type this server does not know stops the home and is never asked as an account. */
+    @Test
+    void answers_unknownOwnerType_refusedNoAccountRead() {
+        storeInEffect(A1, "U1", "P1", OwnerRef.user(OWNER), new OwnerIdentityFacts("COMPANY", OWNER));
+
+        AdvertisingRightView answer = service.answers(List.of(new AdvertisingPair("U1", A1))).getFirst();
+
+        assertEquals(List.of(), eligibility.calls());
+        assertFalse(answer.allowed());
+        assertEquals(List.of("OWNER"), answer.reasonGroups());
     }
 
     /** G2-1 (unit part): the unfinished agreement of each unit and type; an unknown type answers empty. */
@@ -260,16 +316,23 @@ class AdvertisingRightServiceTest {
 
     /** Stores an ACTIVE agreement on the unit with its version 1 in effect now, its facts holding in the ports. */
     private void storeInEffect(String agreementId, String unitId) {
+        storeInEffect(agreementId, unitId, "P1", OwnerRef.user(OWNER), LANDLORD);
+    }
+
+    /** {@link #storeInEffect(String, String)} of this landlord, on a property that property says is this owner's alone. */
+    private void storeInEffect(String agreementId, String unitId, String propertyId, OwnerRef landlord,
+                               OwnerIdentityFacts owner) {
         Instant confirmedAt = now().minus(Duration.ofDays(3));
-        agreements.store(BrokerageAgreement.load(agreementId, unitId, "P101", "P1", TransactionType.LONG_TERM_RENT,
-                OWNER, LEAD, AgreementStatus.ACTIVE, "S", confirmedAt, confirmedAt, 1L, List.of(AgreementVersion.load(
+        agreements.store(BrokerageAgreement.load(agreementId, unitId, "P101", propertyId, TransactionType.LONG_TERM_RENT,
+                landlord, LEAD, AgreementStatus.ACTIVE, "S", confirmedAt, confirmedAt, 1L, List.of(AgreementVersion.load(
                         "V" + agreementId, 1, VersionStatus.EFFECTIVE, period(), LEAD, "I1", "S", confirmedAt,
                         confirmedAt, new PhotoConsent(true, false), TERMS, FEE, confirmedAt.minus(1, ChronoUnit.HOURS),
                         OwnerAnswer.confirmed(OWNER, AgreementStatement.VERSION, confirmedAt),
                         ActivationDecision.activated("M", confirmedAt.plusSeconds(60), ActivationStatement.VERSION,
-                                new SignedDocument("HDMG-1", LocalDate.parse("2026-11-01"), "A", "B"))))));
-        unitBases.unit(usable(unitId, "P1"))
-                .owner(new PropertyOwnerFacts("P1", OWNER, List.of(new IntakeBasisFacts.Holding(OWNER, "OWNER",
+                                new SignedDocument("HDMG-1", LocalDate.parse("2026-11-01"), "A", "B")))), null, null,
+                PhotoConsentWithdrawals.NONE));
+        unitBases.unit(usable(unitId, propertyId))
+                .owner(new PropertyOwnerFacts(propertyId, owner, List.of(new IntakeBasisFacts.Holding(owner, "OWNER",
                         "UNVERIFIED"))));
     }
 

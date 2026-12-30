@@ -14,6 +14,7 @@ import vn.sunvibe.brokerage.core.application.exception.BrokerageNotFoundExceptio
 import vn.sunvibe.brokerage.core.application.shared.external.property.IntakeBasisFacts;
 import vn.sunvibe.brokerage.core.application.shared.external.property.IntakeBasisFacts.Holding;
 import vn.sunvibe.brokerage.core.application.shared.external.property.IntakeBasisFacts.Unit;
+import vn.sunvibe.brokerage.core.application.shared.external.property.OwnerIdentityFacts;
 import vn.sunvibe.brokerage.core.application.usecase.StaffViewer;
 import vn.sunvibe.brokerage.core.domain.exception.AgreementContentException;
 import vn.sunvibe.brokerage.core.domain.model.agreement.ActivationDecision;
@@ -101,7 +102,8 @@ class AgreementPaperCommandServiceTest {
     private static final String A2 = "01JPAPERAGREEMENT000000002";
     private static final String A3 = "01JPAPERAGREEMENT000000003";
     private static final String UNKNOWN = "01JPAPERAGREEMENT000000009";
-    private static final List<Holding> HOLDINGS = List.of(new Holding(OWNER, "OWNER", "UNVERIFIED"));
+    private static final List<Holding> HOLDINGS = List.of(new Holding(new OwnerIdentityFacts("USER", OWNER), "OWNER",
+            "UNVERIFIED"));
     private static final LocalDate START = LocalDate.parse("2027-01-01");
     private static final PhotoConsent CONSENT = new PhotoConsent(true, false);
     private static final VersionTerms TERMS = new VersionTerms(8_000_000L,
@@ -325,7 +327,8 @@ class AgreementPaperCommandServiceTest {
      */
     @Test
     void recordPaper_notEligible_reasonGroupsPerItem() {
-        bases.basis(LEAD_2, basis(OTHER_OWNER, List.of(new Holding(OTHER_OWNER, "OWNER", "UNVERIFIED"))));
+        bases.basis(LEAD_2, basis(OTHER_OWNER, List.of(new Holding(new OwnerIdentityFacts("USER", OTHER_OWNER), "OWNER",
+                "UNVERIFIED"))));
         accounts.answer(OTHER_OWNER, true);
         storeSent(A1, "U1", LEAD_2, OWNER, clock().minus(1, ChronoUnit.HOURS));
         storeSent(A2, "U2", LEAD_1, OWNER, clock().minus(1, ChronoUnit.HOURS));
@@ -816,7 +819,7 @@ class AgreementPaperCommandServiceTest {
     private static IntakeBasisFacts basis(String declaredOwner, List<Holding> holdings) {
         return new IntakeBasisFacts("I1", "P1", "USABLE", List.of(new Unit("U1", "P101", List.of()),
                 new Unit("U2", "P102", List.of()), new Unit("U3", "P103", List.of()), new Unit(UNIT, "P104", List.of())),
-                declaredOwner, holdings);
+                new OwnerIdentityFacts("USER", declaredOwner), holdings);
     }
 
     /**

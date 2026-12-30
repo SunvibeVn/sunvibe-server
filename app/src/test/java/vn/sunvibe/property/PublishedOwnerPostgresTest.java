@@ -60,14 +60,14 @@ class PublishedOwnerPostgresTest extends IntakeApiTestBase {
 		return ownership.ownershipOf(List.of(home.propertyId())).getFirst();
 	}
 
-	/** Brokerage reads the same views: a home of a record gets no agreement. */
-	private void assertNoAgreement(Home home) throws Exception {
+	/** Brokerage reads the same views: the home of a record may get an agreement (brokerage-agreement BR-4). */
+	private void assertEligible(Home home) throws Exception {
 		Result answer = api.get(sale, LEADS + "/" + home.leadId() + "/brokerage-eligibility");
 		assertEquals(200, answer.status(), answer.rawBody());
 		assertEquals(1, answer.body().path("units").size(), answer.rawBody());
 		JsonNode unit = answer.body().path("units").get(0);
-		assertFalse(unit.path("eligible").asBoolean(), answer.rawBody());
-		assertTrue(unit.path("reasonGroups").toString().contains("\"OWNER\""), answer.rawBody());
+		assertTrue(unit.path("eligible").asBoolean(), answer.rawBody());
+		assertEquals("[]", unit.path("reasonGroups").toString(), answer.rawBody());
 	}
 
 	@Test
@@ -80,7 +80,7 @@ class PublishedOwnerPostgresTest extends IntakeApiTestBase {
 		assertEquals(PropertyOwnerView.party(home.ownerId()), view.ownerOrNull());
 		assertEquals(List.of(new PropertyOwnershipView.Holding(null, "OWNER", "VERIFIED", PropertyOwnerView.party(home.ownerId()))),
 				view.holdings());
-		assertNoAgreement(home);
+		assertEligible(home);
 	}
 
 	@Test
@@ -93,7 +93,7 @@ class PublishedOwnerPostgresTest extends IntakeApiTestBase {
 		assertEquals(PropertyOwnerView.party(home.ownerId()), view.ownerOrNull());
 		assertEquals(List.of(new CompletedIntakeView.OwnershipHolding(null, "OWNER", "VERIFIED",
 				PropertyOwnerView.party(home.ownerId()))), view.holdings());
-		assertNoAgreement(home);
+		assertEligible(home);
 	}
 
 	@Test

@@ -14,6 +14,7 @@ public final class InMemoryOwnerEligibilityPort implements OwnerEligibilityPort 
 
     private final Set<String> eligible = new HashSet<>();
     private final List<String> calls = new ArrayList<>();
+    private RuntimeException failure;
 
     public InMemoryOwnerEligibilityPort eligible(String userId) {
         eligible.add(userId);
@@ -25,9 +26,18 @@ public final class InMemoryOwnerEligibilityPort implements OwnerEligibilityPort 
         return this;
     }
 
+    /** Every call from now on throws this failure, as a failing read of auth-service does. */
+    public InMemoryOwnerEligibilityPort failWith(RuntimeException failure) {
+        this.failure = failure;
+        return this;
+    }
+
     @Override
     public Set<String> nonStaffAccounts(Collection<String> userIds) {
         calls.add("nonStaffAccounts " + List.copyOf(userIds));
+        if (failure != null) {
+            throw failure;
+        }
         return userIds.stream().filter(eligible::contains).collect(Collectors.toUnmodifiableSet());
     }
 

@@ -10,6 +10,7 @@ import vn.sunvibe.brokerage.core.application.shared.external.property.IntakeBasi
 import vn.sunvibe.brokerage.core.application.shared.external.property.IntakeBasisFacts.Holding;
 import vn.sunvibe.brokerage.core.application.shared.external.property.IntakeBasisFacts.Unit;
 import vn.sunvibe.brokerage.core.application.shared.external.property.IntakeBasisPort;
+import vn.sunvibe.brokerage.core.application.shared.external.property.OwnerIdentityFacts;
 import vn.sunvibe.brokerage.core.application.usecase.StaffViewer;
 import vn.sunvibe.brokerage.core.domain.model.agreement.AgreementPeriod;
 import vn.sunvibe.brokerage.core.domain.model.agreement.AgreementStatus;
@@ -44,10 +45,11 @@ class EligibilityQueryServiceTest {
     private static final String LEAD = "01LEAD";
     private static final String SALE = "S";
     private static final String DECLARED_OWNER = "O";
+    private static final OwnerIdentityFacts LANDLORD = new OwnerIdentityFacts("USER", DECLARED_OWNER);
     private static final StaffViewer VIEWER = new StaffViewer(SALE, Set.of("ROLE_SALE"));
     private static final IntakeBasisFacts BASIS = new IntakeBasisFacts("01INTAKE", "01PROPERTY", "USABLE",
-            List.of(new Unit("U1", "P101", List.of()), new Unit("U2", "P102", List.of("UNIT_STOP"))), DECLARED_OWNER,
-            List.of(new Holding(DECLARED_OWNER, "OWNER", "UNVERIFIED")));
+            List.of(new Unit("U1", "P101", List.of()), new Unit("U2", "P102", List.of("UNIT_STOP"))), LANDLORD,
+            List.of(new Holding(LANDLORD, "OWNER", "UNVERIFIED")));
 
     private final List<String> calls = new ArrayList<>();
 
@@ -184,7 +186,7 @@ class EligibilityQueryServiceTest {
     @Test
     void forLead_unitWithoutCode_keepsNullCode() {
         IntakeBasisFacts noCode = new IntakeBasisFacts("01INTAKE", "01PROPERTY", "USABLE",
-                List.of(new Unit("U3", null, List.of())), DECLARED_OWNER, BASIS.holdings());
+                List.of(new Unit("U3", null, List.of())), LANDLORD, BASIS.holdings());
         EligibilityQueryService service = new EligibilityQueryService(lead(SALE), basis(noCode), account(true),
                 new InMemoryAgreementRepository());
 

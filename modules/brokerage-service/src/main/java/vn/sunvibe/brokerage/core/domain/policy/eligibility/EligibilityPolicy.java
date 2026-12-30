@@ -1,6 +1,7 @@
 package vn.sunvibe.brokerage.core.domain.policy.eligibility;
 
 import vn.sunvibe.brokerage.core.domain.model.eligibility.ReasonGroup;
+import vn.sunvibe.brokerage.core.domain.model.owner.OwnerRef;
 
 import java.util.EnumSet;
 import java.util.List;
@@ -48,27 +49,28 @@ public final class EligibilityPolicy {
     /**
      * The owner facts of the basis's property.
      *
-     * @param declaredOwnerIdOrNull the property's declared owner; null when it has none
-     * @param holdings              every ownership row of the property valid today, any relation and verification
-     * @param accountEligible       the declared owner's account can sign in and holds no staff role
+     * @param ownerOrNull     the property's owner, an account or a landlord record; null when it is not known
+     * @param holdings        every ownership row of the property valid today, any relation and verification
+     * @param nonStaffAccount the owner is an account that exists and holds no staff role, whether it can sign in or not;
+     *                        false for a landlord record, which nobody asks about and which is not judged by it
      */
-    public record Owner(String declaredOwnerIdOrNull, List<Holding> holdings, boolean accountEligible) {
+    public record Owner(OwnerRef ownerOrNull, List<Holding> holdings, boolean nonStaffAccount) {
 
         public Owner {
             holdings = List.copyOf(holdings);
         }
 
-        /** brokerage-agreement BR-17: a user id stays out of the text. */
+        /** brokerage-agreement BR-17: whom it names stays out of the text. */
         @Override
         public String toString() {
-            return "Owner[holdings=" + holdings.size() + ", accountEligible=" + accountEligible + "]";
+            return "Owner[holdings=" + holdings.size() + ", nonStaffAccount=" + nonStaffAccount + "]";
         }
     }
 
-    /** One ownership row valid today, its values as stored. */
-    public record Holding(String userId, String relation, String verification) {
+    /** One ownership row valid today, its values as stored; the owner it names is null when it is not known. */
+    public record Holding(OwnerRef ownerOrNull, String relation, String verification) {
 
-        /** brokerage-agreement BR-17: a user id stays out of the text. */
+        /** brokerage-agreement BR-17: whom the row names stays out of the text. */
         @Override
         public String toString() {
             return "Holding[hidden]";
@@ -112,17 +114,21 @@ public final class EligibilityPolicy {
     }
 
     /**
-     * brokerage-agreement BR-4: the owner party is the property's declared owner who also holds the current OWNER
-     * relation, UNVERIFIED accepted, as one eligible individual. Every row valid today must be an OWNER row of that user
-     * with an accepted verification, and there is at least one; a co-owner, a representative, another user's row, a
-     * rejected row or an unknown value stops it.
+     * brokerage-agreement BR-4: the landlord is the property's one owner, who also holds the current OWNER relation,
+     * UNVERIFIED accepted. Every row valid today must be an OWNER row of that same owner, by type and id, with an accepted
+     * verification, and there is at least one; a co-owner, a representative, another owner's row, a rejected row or an
+     * unknown value stops it. An account must also hold no staff role (BR-3(d)); a landlord record has none to ask about:
+     * whether it is in use is judged with the home, whose stop arrives in the reasons of the unit or the state of the basis.
      */
     private static boolean ownerPasses(Owner owner) {
-        String declared = owner.declaredOwnerIdOrNull();
-        if (declared == null || owner.holdings().isEmpty() || !owner.accountEligible()) {
+        OwnerRef landlord = owner.ownerOrNull();
+        if (landlord == null || owner.holdings().isEmpty()) {
             return false;
         }
-        return owner.holdings().stream().allMatch(holding -> declared.equals(holding.userId())
+        if (landlord.userIdOrNull() != null && !owner.nonStaffAccount()) {
+            return false;
+        }
+        return owner.holdings().stream().allMatch(holding -> OwnerRef.same(landlord, holding.ownerOrNull())
                 && OWNER_RELATION.equals(holding.relation())
                 && holding.verification() != null && ACCEPTED_VERIFICATIONS.contains(holding.verification()));
     }
