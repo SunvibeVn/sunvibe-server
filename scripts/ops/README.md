@@ -78,8 +78,9 @@ Each line has to be true, with its evidence in the record:
    | `ACQUISITION_WORK_NOTICE_ENABLED` | `false` | `false` | step 5 of section 9 |
 
    `AUTH_TERMS_ALLOW_DRAFT` and the web app's `NEXT_PUBLIC_AUTH_ALLOW_DRAFT_LEGAL` are never set in production.
-8. The owner has read the twenty-two migrations of the landlord record (C3 names them) and the record holds the date: that
-   read is due before the first real data (SV-353).
+8. The twenty-two migrations of the landlord record (C3 names them) have been read and the record holds the date: by the
+   owner, and `V202612301900` by the hub session, to which the owner left that decision (2026-12-30). That read is due
+   before the first real data (SV-353).
 9. **PostgreSQL logs an error with its message alone.** `docker/test-env/compose.yaml` starts it with
    `log_error_verbosity=terse`, `log_min_error_statement=panic` and `log_parameter_max_length_on_error=0`: no detail line,
    statement or parameter. A database run elsewhere gets the same three for the whole server, logs to stderr only (`terse`
@@ -324,11 +325,11 @@ ends. Another number goes to the hub; nothing is repaired by hand. With that con
 and no count is needed before it: it reads no row, waits at most 5 seconds for whoever writes evidence, and can be made while
 the nightly backup runs.
 
-1. **Before.** Where the database holds real data, the owner has read the files that are to come and the record holds the date;
-   otherwise stop here (SV-353). Then `q landlord-schema-preflight.sql` and keep the output. A line `STOP from 100000`
-   that is reached, or a line `STOP unless 0` that is not 0, goes to the owner. From 100,000 rows on, the `index_` files
-   of that table have to be built `CONCURRENTLY`. That is decided **before this release is built**: a committed file
-   cannot be replaced.
+1. **Before.** Where the database holds real data, the files that are to come have been read as step 8 of A1 says and the
+   record holds the date; otherwise stop here (SV-353). Then `q landlord-schema-preflight.sql` and keep the output. A line
+   `STOP from 100000` that is reached, or a line `STOP unless 0` that is not 0, goes to the owner. From 100,000 rows on, the
+   `index_` files of that table have to be built `CONCURRENTLY`. That is decided **before this release is built**: a
+   committed file cannot be replaced.
    On a database whose history ends before `V202611061013` the script stops with "does not exist". Count `properties` and
    `property_ownerships` by hand there; the other two tables are created empty by the same start.
 2. **When.** Not while the nightly backup runs (section 10): a dump holds every table, and the files
@@ -366,7 +367,7 @@ look at it before a deploy as well: it is `false` until the conditions hold.
 
 - Section C holds and `PROPERTY_INTAKE_ENABLED` is `true`. Without the intake the paper path stays off, and the API writes
   one warning at its start.
-- The owner has read the migrations of the landlord record and the record holds the date (step 8 of A1).
+- The migrations of the landlord record have been read and the record holds the date (step 8 of A1).
 - PostgreSQL logs an error with its message alone: the query in step 9 of A1 answers as written there.
 - `q landlord-schema-preflight.sql`: `staff_without_phone` is 0, and an ADMIN entered each of these phones or its holder
   verified it (step 4 of C3).
@@ -410,8 +411,8 @@ of what went wrong.
 
 **Once a month, while it is on.** `q landlord-path-status.sql`. When `leads_tried_after_a_yes_45_days` is above 0, the same person
 runs `q leads-tried-after-a-yes.sql` and gives its answer to one ADMIN as a file. The ADMIN opens the check of each lead on it;
-a lead they had a part in answers 403 and goes to another checker who had none. Then the file is deleted. The list goes into no
-ticket, chat or log.
+a lead they had a part in answers 403, or shows no `accountConfirmations`, and goes to another checker who had none. Then the
+file is deleted. The list goes into no ticket, chat or log.
 
 **In an incident.** `false` and a restart is the first step. After it nobody records new evidence, while checks,
 cancellations, withdrawals and reads go on. An intake that is on paper stays on paper, and nothing is deleted.
