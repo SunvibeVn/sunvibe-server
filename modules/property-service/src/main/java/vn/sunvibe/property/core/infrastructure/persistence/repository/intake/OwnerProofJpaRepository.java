@@ -19,6 +19,10 @@ public interface OwnerProofJpaRepository extends JpaRepository<OwnerProofEntity,
     @Query(value = "select id from inventory_owner_proofs where id = :id for no key update", nativeQuery = true)
     Optional<String> lockForUpdate(@Param("id") String id);
 
+    /** {@link #lockForUpdate}, or empty when somebody holds the row. */
+    @Query(value = "select id from inventory_owner_proofs where id = :id for no key update skip locked", nativeQuery = true)
+    Optional<String> tryLockForUpdate(@Param("id") String id);
+
     Optional<OwnerProofEntity> findByIntakeIdAndWithdrawnAtIsNullAndVoidedAtIsNull(String intakeId);
 
     List<OwnerProofEntity> findByIntakeIdInAndWithdrawnAtIsNullAndVoidedAtIsNull(Collection<String> intakeIds);

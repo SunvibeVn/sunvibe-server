@@ -22,6 +22,10 @@ public interface LandlordPartyJpaRepository extends JpaRepository<LandlordPartyE
     @Query(value = "select id from landlord_parties where id = :id for no key update", nativeQuery = true)
     Optional<String> lockForUpdate(@Param("id") String id);
 
+    /** {@link #lockForUpdate}, or empty when somebody holds the row. */
+    @Query(value = "select id from landlord_parties where id = :id for no key update skip locked", nativeQuery = true)
+    Optional<String> tryLockForUpdate(@Param("id") String id);
+
     /** Scalar for the same reason; it holds off {@link #lockForUpdate} and shares the row with its own kind. */
     @Query(value = "select id from landlord_parties where id = :id for share", nativeQuery = true)
     Optional<String> lockForShare(@Param("id") String id);

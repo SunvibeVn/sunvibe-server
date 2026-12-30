@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -57,6 +58,11 @@ class LandlordConcurrencyPostgresTest extends LandlordApiTestBase {
 
 	/** Both wait behind the held row in this order; then it lets go. */
 	private Answers inOrder(Hold held, Callable<Result> first, Callable<Result> second) throws Exception {
+		return inOrder(held, first, second, () -> null);
+	}
+
+	/** @param meanwhile runs to its end while both wait */
+	private Answers inOrder(Hold held, Callable<Result> first, Callable<Result> second, Callable<?> meanwhile) throws Exception {
 		return ports.withRecordWaitOfTheCommand(() -> {
 			Future<Result> one;
 			Future<Result> two;
@@ -65,6 +71,7 @@ class LandlordConcurrencyPostgresTest extends LandlordApiTestBase {
 				awaitWaiters(1);
 				two = executor.submit(second);
 				awaitWaiters(2);
+				meanwhile.call();
 			}
 			return new Answers(one.get(60, TimeUnit.SECONDS), two.get(60, TimeUnit.SECONDS));
 		});
@@ -645,6 +652,125 @@ class LandlordConcurrencyPostgresTest extends LandlordApiTestBase {
 		assertRefused(403, "CASE_NOT_ALLOWED", decidedFirst.second());
 		assertNull(evidenceInForce(lead).get("cancelled_at"));
 		SurveyApiTestSupport.ok(cancelling(manager, lead).call());
+	}
+
+	/** Two leads with accepted evidence each, of which the second one goes on, and who worked that second one (PL-47). */
+	private record HeldLeads(String waiting, String winner, TestUser ofTheWinner) {
+	}
+
+	private HeldLeads heldLeads(String text) throws Exception {
+		String lead = waiting(text, recordPhone());
+		accepted(manager, lead);
+		String winner = waiting(text + " Winner", recordPhone());
+		accepted(manager, winner);
+		TestUser worker = staff(text + " Worker", "SALES_MANAGER");
+		workedOn(winner, worker);
+		return new HeldLeads(lead, winner, worker);
+	}
+
+	/** What an independent checker read, as a meeting with the landlord right now. */
+	private Map<String, Object> meetingRightNow(String leadId) throws Exception {
+		return with(meeting(checkContextOk(manager, leadId)), "contactedAt", Instant.now().toString());
+	}
+
+	private String caseStateOf(String leadId) throws Exception {
+		return blockOk(sale, leadId).path("caseState").asString();
+	}
+
+	/** The two commands hold different leads, so nothing orders them: who may check does not hang on the first one (spec 6.3). */
+	@Test
+	void heldSide_firstGoes_vsAccept_bothOrders() throws Exception {
+		HeldLeads gone = heldLeads("Race First Goes");
+		paperOwners().pairDecided(intakeId(gone.waiting()), intakeId(gone.winner()));
+		corrected(admin, gone.waiting());
+		Map<String, Object> met = meetingRightNow(gone.waiting());
+
+		Answers afterwards = inOrder(leadHeld(gone.waiting()), () -> accept(gone.ofTheWinner(), gone.waiting(), met),
+				() -> accept(manager, gone.waiting(), met), () -> homeWithdrawn(sale, gone.winner()));
+
+		assertRefused(403, "CASE_NOT_ALLOWED", afterwards.first());
+		SurveyApiTestSupport.ok(afterwards.second());
+		assertEquals("DECIDED", caseStateOf(gone.waiting()));
+
+		HeldLeads there = heldLeads("Race Accept First");
+		paperOwners().pairDecided(intakeId(there.waiting()), intakeId(there.winner()));
+		corrected(admin, there.waiting());
+		Map<String, Object> metBefore = meetingRightNow(there.waiting());
+		Map<String, Object> withdrawal = withdrawal(versionOf(sale, there.winner()));
+		Future<Result> withdrawing;
+		try (Hold first = leadHeld(there.winner())) {
+			withdrawing = executor.submit(() -> withdrawLandlord(sale, there.winner(), withdrawal));
+			awaitWaiters(1);
+			assertRefused(403, "CASE_NOT_ALLOWED", accept(there.ofTheWinner(), there.waiting(), metBefore));
+			SurveyApiTestSupport.ok(accept(manager, there.waiting(), metBefore));
+			assertEquals("WAITING", caseStateOf(there.waiting()));
+		}
+		SurveyApiTestSupport.ok(withdrawing.get(60, TimeUnit.SECONDS));
+		assertEquals("DECIDED", caseStateOf(there.waiting()));
+	}
+
+	/** The lead orders them: evidence accepted first is from before the ruling, and one that comes later is asked by the ruling. */
+	@Test
+	void heldSide_decision_vsAccept_bothOrders() throws Exception {
+		for (boolean acceptedFirst : List.of(true, false)) {
+			HeldLeads leads = heldLeads("Race Ruling " + acceptedFirst);
+			// Before the case: a correction closes what is not ruled yet
+			corrected(admin, leads.waiting());
+			String id = paperOwners().pairOpen(intakeId(leads.waiting()), intakeId(leads.winner()));
+			Map<String, Object> met = meetingRightNow(leads.waiting());
+			// Only a landlord whom a manager has accepted is one that the ruling asks about
+			Map<String, Object> ruling = new LinkedHashMap<>(Map.of("outcome", "SAME_ASSET", "proceedingIntakeId",
+					intakeId(leads.winner()), "basis", "Checked both files", "expectedVersion", 0));
+			ruling.put("ownerAnswer", acceptedFirst ? "OTHER_PERSON" : null);
+			Callable<Result> accepting = () -> accept(leads.ofTheWinner(), leads.waiting(), met);
+			Callable<Result> deciding = () -> api.post(manager, CASES + "/" + id + "/decision", ruling);
+
+			Answers answers = acceptedFirst ? inOrder(leadHeld(leads.waiting()), accepting, deciding)
+					: inOrder(leadHeld(leads.waiting()), deciding, accepting);
+
+			SurveyApiTestSupport.ok(answers.first());
+			if (acceptedFirst) {
+				SurveyApiTestSupport.ok(answers.second());
+			} else {
+				assertRefused(403, "CASE_NOT_ALLOWED", answers.second());
+				assertEquals("REQUIRED", evidenceInForce(leads.waiting()).get("owner_check"));
+				SurveyApiTestSupport.ok(accept(manager, leads.waiting(), met));
+			}
+			assertEquals("WAITING", caseStateOf(leads.waiting()));
+			homeWithdrawn(sale, leads.winner());
+			assertEquals(acceptedFirst ? "WAITING" : "DECIDED", caseStateOf(leads.waiting()));
+		}
+	}
+
+	/** A part in the other side can begin while the command waits for its own record, so it is asked again (spec 6.2). */
+	@Test
+	void heldSide_typerOfOtherSide_askedAgain() throws Exception {
+		for (String command : List.of("accept", "refuse", "cancel")) {
+			HeldLeads leads = heldLeads("Race Held " + command);
+			TestUser typer = staff("Race Held Typer " + command, "SALES_MANAGER");
+			String record = partyOf(leads.winner());
+			jdbc.update("update landlord_parties set phone_by_user_id = ? where id = ?", typer.userId(), record);
+			paperOwners().pairDecided(intakeId(leads.waiting()), intakeId(leads.winner()));
+			if (!command.equals("cancel")) {
+				corrected(admin, leads.waiting());
+			}
+			JsonNode context = checkContextOk(typer, leads.waiting());
+			Callable<Result> check = switch (command) {
+				case "accept" -> () -> accept(typer, leads.waiting(), with(meeting(context), "contactedAt", Instant.now().toString()));
+				case "refuse" -> () -> refusePaper(typer, leads.waiting(), refusal(context, "OTHER"));
+				default -> () -> cancelPaper(typer, leads.waiting(), cancellation(context));
+			};
+			Map<String, Object> evidence = evidenceInForce(leads.waiting());
+			Future<Result> late;
+			try (Hold own = recordHeld(partyOf(leads.waiting()))) {
+				late = executor.submit(check);
+				awaitWaiters(1);
+				jdbc.update("update landlord_parties set checked_at = null where id = ?", record);
+			}
+
+			assertRefused(403, "CASE_NOT_ALLOWED", late.get(60, TimeUnit.SECONDS));
+			assertEquals(evidence, evidenceInForce(leads.waiting()), command);
+		}
 	}
 
 	/**

@@ -256,7 +256,7 @@ class CaseOwnerAnswerEvidenceApiPostgresTest extends CaseAnswerApiTestBase {
 	}
 
 	@Test
-	void samePerson_leadWithResult_winnerWithdraws_bothGo() throws Exception {
+	void samePerson_leadWithResult_winnerWithdraws_checkedAgain() throws Exception {
 		PaperOwnerFixture paper = paperOwners();
 		Passed before = withResult("Winner Withdraws");
 		Passed later = newSurvey(before, "Winner Withdraws Later");
@@ -268,8 +268,11 @@ class CaseOwnerAnswerEvidenceApiPostgresTest extends CaseAnswerApiTestBase {
 
 		paper.withdraw(proofInForce(winner.leadId()), Instant.now());
 
-		assertEquals("OWNER_CONFIRMED", blockOk(sale, later.leadId()).path("status").asString());
+		assertStays(proofId, caseId, later.leadId());
 		assertEquals("DRAFT", blockOk(sale, winner.leadId()).path("status").asString());
+		recorded(later.leadId(), NAME, (String) party(partyOf(later.leadId())).get("phone"));
+		acceptedRightNow(manager, later.leadId());
+		assertEquals("OWNER_CONFIRMED", blockOk(sale, later.leadId()).path("status").asString());
 	}
 
 	/** The landlord has a home of their own among the cases of this intake: no answer leads them away from it. */

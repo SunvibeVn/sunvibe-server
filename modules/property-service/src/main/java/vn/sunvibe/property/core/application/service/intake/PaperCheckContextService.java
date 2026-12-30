@@ -68,7 +68,7 @@ public class PaperCheckContextService implements PaperCheckContextUseCase {
         Outcome outcome = transaction.execute(status -> readOrDenied(leadId, actor, proofIdOrNull));
         if (outcome.contextOrNull() == null) {
             logDenial(leadId, actor, outcome.deniedEvidenceOrNull());
-            throw new IntakeRefusedException(IntakeError.OWNER_CHECK_NOT_ALLOWED);
+            throw new IntakeRefusedException(outcome.errorOrNull());
         }
         return outcome.contextOrNull();
     }
@@ -81,14 +81,15 @@ public class PaperCheckContextService implements PaperCheckContextUseCase {
         IntakeState state = evaluator.readToShow(lead, now);
         // The part in the lead comes before the evidence that is named, so who has one learns nothing about an id
         if (proofIdOrNull != null && !checkers.mayCheck(actor, lead, null)) {
-            return new Outcome(null, proofs.latestPaperOnLead(leadId).orElse(null));
+            return Outcome.denied(IntakeError.OWNER_CHECK_NOT_ALLOWED, proofs.latestPaperOnLead(leadId).orElse(null));
         }
         List<OwnerProof> ofLead = proofs.findByLeadId(leadId);
         OwnerProof proof = proofIdOrNull != null ? named(ofLead, proofIdOrNull) : shown(state, ofLead).orElse(null);
-        if (!checkers.mayCheck(actor, lead, proof)) {
+        IntakeError keptOut = keptOutOrNull(state, actor, proof);
+        if (keptOut != null) {
             return recheckOnly(state, actor, proofIdOrNull != null ? proof : PaperOwnerAssembler.latestAcceptance(ofLead).orElse(null),
                     ofLead, now).orElseGet(
-                    () -> new Outcome(null, proof != null ? proof : proofs.latestPaperOnLead(leadId).orElse(null)));
+                    () -> Outcome.denied(keptOut, proof != null ? proof : proofs.latestPaperOnLead(leadId).orElse(null)));
         }
         if (proof == null) {
             ownerPaths.requirePaper(state);
@@ -99,13 +100,22 @@ public class PaperCheckContextService implements PaperCheckContextUseCase {
         trail.recordLandlordAccess(actor.userId(), leadId, proof.getIntakeId(), proof.owner().id(), READ, now);
         LandlordParty party = partyOf(proof);
         boolean mayRecheck = party.getRecheckSince() != null && checkers.mayCheckRecord(actor, party, leadId);
-        return new Outcome(context(new Shown(state, proof, ofLead, party, records.leadPhone(leadId, party)), actor, bound, mayRecheck,
-                now), null);
+        return Outcome.of(context(new Shown(state, proof, ofLead, party, records.leadPhone(leadId, party)), actor, bound, mayRecheck,
+                now));
+    }
+
+    /** Whoever may not check this evidence may not read what a check needs: a part in it, or in a side of a ruled pair (PL-47). */
+    private IntakeError keptOutOrNull(IntakeState state, IntakeActor actor, OwnerProof evidenceOrNull) {
+        if (!checkers.mayCheck(actor, state.lead(), evidenceOrNull)) {
+            return IntakeError.OWNER_CHECK_NOT_ALLOWED;
+        }
+        return evidenceOrNull == null || checkers.independentOfFirstSides(actor, state.rows()) ? null : IntakeError.CASE_NOT_ALLOWED;
     }
 
     /**
-     * Who had a part in the evidence may still check the landlord's contact (property-create paper-owner spec 5.1): on an
-     * acceptance that counts, while the contact waits, and without a part in the landlord's record. Empty for everybody else.
+     * Who had a part in the evidence, or in the other side of its case, may still check the landlord's contact (property-create
+     * paper-owner spec 5.1): on an acceptance that counts, while the contact waits, and without a part in the landlord's record.
+     * Empty for everybody else.
      *
      * @param evidenceOrNull what they named, or the lead's latest acceptance
      */
@@ -120,8 +130,8 @@ public class PaperCheckContextService implements PaperCheckContextUseCase {
             return Optional.empty();
         }
         trail.recordLandlordAccess(actor.userId(), leadId, evidenceOrNull.getIntakeId(), evidenceOrNull.owner().id(), READ, now);
-        return Optional.of(new Outcome(forRecheck(new Shown(state, evidenceOrNull, ofLead, party, records.leadPhone(leadId, party)),
-                true, now).recheckOnly(true).build(), null));
+        return Optional.of(Outcome.of(forRecheck(new Shown(state, evidenceOrNull, ofLead, party, records.leadPhone(leadId, party)),
+                true, now).recheckOnly(true).build()));
     }
 
     private LandlordParty partyOf(OwnerProof proof) {
@@ -248,7 +258,18 @@ public class PaperCheckContextService implements PaperCheckContextUseCase {
     private record Shown(IntakeState state, OwnerProof proof, List<OwnerProof> ofLead, LandlordParty party, LeadPhone leadPhone) {
     }
 
-    /** @param deniedEvidenceOrNull what a denied checker tried to read about; null when the lead never had any */
-    private record Outcome(PaperCheckContext contextOrNull, OwnerProof deniedEvidenceOrNull) {
+    /**
+     * @param errorOrNull          why the checker is denied; null beside a context
+     * @param deniedEvidenceOrNull what a denied checker tried to read about; null when the lead never had any
+     */
+    private record Outcome(PaperCheckContext contextOrNull, IntakeError errorOrNull, OwnerProof deniedEvidenceOrNull) {
+
+        static Outcome of(PaperCheckContext context) {
+            return new Outcome(context, null, null);
+        }
+
+        static Outcome denied(IntakeError error, OwnerProof evidenceOrNull) {
+            return new Outcome(null, error, evidenceOrNull);
+        }
     }
 }

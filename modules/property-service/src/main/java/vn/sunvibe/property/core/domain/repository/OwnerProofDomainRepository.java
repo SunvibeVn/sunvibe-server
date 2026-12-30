@@ -23,6 +23,9 @@ public interface OwnerProofDomainRepository {
     /** The row under a FOR NO KEY UPDATE lock, read after the lock is taken. */
     Optional<OwnerProof> lockById(String id);
 
+    /** {@link #lockById} that waits for nobody: empty as well when another transaction holds the row. */
+    Optional<OwnerProof> tryLockById(String id);
+
     /** The one proof of the intake neither withdrawn nor voided, live or not. */
     Optional<OwnerProof> findInForce(String intakeId);
 
@@ -106,4 +109,20 @@ public interface OwnerProofDomainRepository {
      * @return the attempts after this one; 0 when no phrase is open
      */
     int countWrongPhrase(String id, int limit);
+
+    /** The next leads after this id on which evidence on paper in force waits for a check, in the order of their ids. */
+    List<String> findLeadsWithWaitingPaper(String afterLeadId, int limit);
+
+    /**
+     * Since when each of these is over: the earliest of its withdrawal, its voiding and the landlord's stop that killed it.
+     * Left out: evidence that is not over, the proof of an account, and evidence killed by a stop that the History does not
+     * tell, unless something else ended it. An empty input reads nothing.
+     */
+    Map<String, Instant> findEnds(Collection<String> ids);
+
+    /**
+     * The next evidence after this id that is no longer in force, was over by then ({@link #findEnds}) and still has what its
+     * recorder typed, in the order of the ids. Without a lock, so whoever acts on one asks again.
+     */
+    List<String> findOverWithTyped(Instant overBy, String afterId, int limit);
 }

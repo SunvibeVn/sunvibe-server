@@ -67,7 +67,7 @@ Each line has to be true, with its evidence in the record:
    | `APP_SURVEY_CHECKLIST_SUBMISSIONENABLED` | `false` | `false` | B2 |
    | `AUTH_EMAIL_REGISTRATION_ENABLED` (hardening spec, from W22) | `false` | `false` | step 10 of A2, then A3 |
    | `PROPERTY_INTAKE_ENABLED` | `false` | `false` | C |
-   | `PROPERTY_INTAKE_PAPER_PATH_ENABLED` | `false` | `false` | C4 |
+   | `PROPERTY_INTAKE_PAPER_PATH_ENABLED` | `false` | `false` | the owner, C4 |
    | `PROPERTY_DIRECT_CREATE_ENABLED` | `false` | `true` in releases before server PR #160 | nobody: the old way in (SV-217) |
    | `LISTING_PUBLIC_READ_ENABLED` | `false` | `false` | D |
    | `LISTING_PAGE_SIGNAL_WEB_URL`, `LISTING_PAGE_SIGNAL_KEY_ID`, `LISTING_PAGE_SIGNAL_PRIVATE_KEY` (releases with E07-S4) | empty, all three | empty | 17, before D |
@@ -357,12 +357,32 @@ put back, and a wrong file is mended by a new one, never edited or undone by han
 A landlord without an account signs on paper, and staff record what the paper says. The switch is
 `PROPERTY_INTAKE_PAPER_PATH_ENABLED`.
 
-**This release does not open it.** Outside the profiles `dev`, `test` and `lan` the path is off, whatever the variable
-says, and the API writes one warning at its start when the variable is `true` there. So this section gives no command
-to turn it on; a later release writes one, with its list of conditions. Until then the variable stays `false`.
+**Who.** The owner, for each environment, and `staging-local` before production. The variable counts in every profile, so
+look at it before a deploy as well: it is `false` until the conditions hold.
 
-**Before the first time**, on that database, `q landlord-path-status.sql`: `landlord_records`, `paper_proofs` and
-`deleted_staff_accounts_with_a_role` are 0. Another number: ask the hub before anything else.
+**Conditions.**
+
+- Section C holds and `PROPERTY_INTAKE_ENABLED` is `true`. Without the intake the paper path stays off, and the API writes
+  one warning at its start.
+- The owner has read the migrations of the landlord record and the record holds the date (step 8 of A1).
+- PostgreSQL logs an error with its message alone: the query in step 9 of A1 answers as written there.
+- `q landlord-schema-preflight.sql`: `staff_without_phone` is 0, and an ADMIN entered each of these phones or its holder
+  verified it (step 4 of C3).
+- The staff phone read of section 7 was done on this database.
+- Two people at least hold SALES_MANAGER or ADMIN and work no leads. Three where duplicate cases are common: a lead that waits
+  behind another one of the same home needs a check by somebody who had no part in either.
+- No server and no web app from before the paper path can come back: "Before an older server" below.
+- The owner's list for this switch is complete.
+- `q landlord-path-status.sql`: each line `STOP unless 0` says 0, and before the first time `landlord_records`,
+  `paper_proofs` and `deleted_staff_accounts_with_a_role` say 0 as well. Another number: ask the hub before anything else.
+
+**On.** `PROPERTY_INTAKE_PAPER_PATH_ENABLED=true` in the environment file, restart.
+
+**Check.** The start-up log has no line `the paper path stays off`. On `staging-local`, the intake of a test lead answers
+`takesEvidence` `true`, and one landlord without an account goes through the whole flow before production.
+
+**Off.** `false`, restart. What goes on and what does not: "In an incident" below. It takes no record away, so an older
+server needs the count first.
 
 **Before an older server.** `q landlord-path-status.sql`, before the rollback of any release from this one on:
 
@@ -388,6 +408,20 @@ of what went wrong.
 
 **In an incident.** `false` and a restart is the first step. After it nobody records new evidence, while checks,
 cancellations, withdrawals and reads go on. An intake that is on paper stays on paper, and nothing is deleted.
+
+**The nightly clean-up.** At 04:15 in Vietnam the API ends evidence that waits although its source no longer counts (the lead
+was closed, its requirement changed, there is a newer survey or one is asked for, or a photo of the survey is lost), discards
+landlord records that nobody uses, and 30 days after the end of a record or of evidence erases its name and phone.
+
+- What it erases does not come back, but from a backup of before that night: then a later run erases it again, up to 30 days after
+  the restore. Evidence that it ended and a record that it discarded do not come back either: the paper is recorded once more.
+- Turning the paper path or the intake off does not stop it.
+- `PROPERTY_INTAKE_LANDLORD_CLEANUP_CRON=-` and a restart do. The default is back when the variable is gone and the API
+  restarted.
+- Its log lines hold counts only. `LANDLORD_CLEANUP` comes every night. `LANDLORD_CLEANUP_UNFINISHED` (WARN) says that rows
+  failed, whose errors `LANDLORD_CLEANUP_FAILED` names by class, or with `more=true` that a limit of the night was reached and
+  the rest follows the next night. `LANDLORD_CLEANUP_STOPPED` (ERROR) says that the run ended early. When one of them comes
+  three nights in a row, tell the hub.
 
 ## D. The public listing read on and off (SV-339)
 

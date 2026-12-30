@@ -343,8 +343,51 @@ class CasePolicyTest {
             assertEquals(Reading.WAITING, CasePolicy.read(onPaper(sameAsset(intakeCase("01C"), OTHER), side(OTHER, true, other, null),
                     RECORD, other, samePerson("01C", RECORD, HOME_RECORD))), "line 1, whoever the other owner is");
         }
-        assertEquals(Reading.RELEASED, CasePolicy.read(onPaper(sameAsset(intakeCase("01C"), OTHER), side(OTHER, false, null, null),
-                RECORD, null, samePerson("01C", RECORD, HOME_RECORD))));
+        DuplicateCase ruledLater = decided(intakeCase("01C"), CaseOutcome.SAME_ASSET, OTHER, T1);
+        assertEquals(Reading.WAITING, CasePolicy.read(onPaper(ruledLater, side(OTHER, false, null, null), RECORD, null,
+                samePerson("01C", RECORD, HOME_RECORD))), "the winner is gone, and the evidence is from before the ruling");
+        DuplicateCase ruledBefore = decided(intakeCase("01C"), CaseOutcome.SAME_ASSET, OTHER, T0.minusSeconds(60));
+        assertEquals(Reading.RELEASED, CasePolicy.read(onPaper(ruledBefore, side(OTHER, false, null, null), RECORD, null,
+                samePerson("01C", RECORD, HOME_RECORD))), "accepted after the ruling");
+    }
+
+    /** property-create PL-47: only live evidence that was accepted after the ruling frees who waited, for each pair apart. */
+    @Test
+    void waitsForNewCheck_timeAgainstTheRuling() {
+        assertEquals(Reading.WAITING, behindOneThatIsGone(T2, RECORD, acceptedAt(T1, null)), "before the ruling");
+        assertEquals(Reading.WAITING, behindOneThatIsGone(T2, RECORD, acceptedAt(T2, null)), "at its very time");
+        assertEquals(Reading.RELEASED, behindOneThatIsGone(T2, RECORD, acceptedAt(T3, null)), "after it, by a call from before");
+
+        assertEquals(Reading.RELEASED, behindOneThatIsGone(T2, null, waitingForItsCheck()), "nobody accepted it");
+        assertEquals(Reading.RELEASED, behindOneThatIsGone(T2, null, acceptedAt(T1, T3)), "voided");
+        assertEquals(Reading.RELEASED, behindOneThatIsGone(T2, null, acceptedAt(T1, null)), "a stop of everything killed it");
+        assertEquals(Reading.WAITING, behindOneThatIsGone(T2, RECORD, acceptedAt(T3, T3), acceptedAt(T1, null)),
+                "what is over frees nobody");
+
+        assertEquals(Reading.RELEASED, behindOneThatIsGone(T1, RECORD, acceptedAt(T2, null)), "the pair that was ruled first");
+        assertEquals(Reading.WAITING, behindOneThatIsGone(T3, RECORD, acceptedAt(T2, null)), "the pair that was ruled later");
+        assertEquals(Reading.RELEASED, behindOneThatIsGone(T2, OWNER, proofOf(OWNER)), "an account confirmed itself");
+    }
+
+    /** How the intake reads that waits behind a winner without live evidence, by a ruling of this time. */
+    private static Reading behindOneThatIsGone(Instant ruledAt, OwnerRef presentOrNull, OwnerProof... proofs) {
+        DuplicateCase row = decided(intakeCase("01C"), CaseOutcome.SAME_ASSET, OTHER, ruledAt);
+        return CasePolicy.read(new CaseFacts(row, side(ME, presentOrNull != null, presentOrNull, null),
+                side(OTHER, false, null, null), null, null, List.of(proofs), List.of(), true));
+    }
+
+    /** Evidence of the record by a call at T0. */
+    private static OwnerProof acceptedAt(Instant checkedAt, Instant voidedAt) {
+        return OwnerProof.loadPaper("01PROOF" + checkedAt, ME, new ProofBinding("01LEAD", 1, "01CHECKLIST", "scope"),
+                "paper-check-2026-12", T0, null, voidedAt, OwnerCheckState.DONE, "01MANAGER", "Called", checkedAt,
+                new PaperEvidence(RECORD.id(), 0, PaperDocumentType.TITLE_CERTIFICATE, LocalDate.of(2020, 5, 4), "HS-2026-00001",
+                        null, null, "01SALE", T0, CheckMethod.IN_PERSON, List.of(), "LANDLORD", null, null, null, null, null, T0));
+    }
+
+    private static OwnerProof waitingForItsCheck() {
+        return OwnerProof.recorded("01PROOF", ME, new ProofBinding("01LEAD", 1, "01CHECKLIST", "scope"),
+                new PaperEvidence(RECORD.id(), 0, PaperDocumentType.TITLE_CERTIFICATE, LocalDate.of(2020, 5, 4), "HS-2026-00001",
+                        "Record Holder", "+84990000000", "01SALE", T0, null, List.of(), null, null, null, null, null, null, null));
     }
 
     @Test

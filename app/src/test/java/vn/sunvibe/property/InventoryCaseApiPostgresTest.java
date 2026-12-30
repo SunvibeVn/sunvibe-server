@@ -575,36 +575,59 @@ class InventoryCaseApiPostgresTest extends IntakeApiTestBase {
 		return new Held(pair.first().passed(), pair.second().passed());
 	}
 
-	private Held heldOfRecords(String text) throws Exception {
+	/** The account that waits behind a landlord on paper, at one address. */
+	private Held accountBehindPaper(String text) throws Exception {
 		PaperOwnerFixture paper = paperOwners();
 		String address = unique(text);
-		List<Passed> sides = List.of(house(address), house(address));
-		for (Passed side : sides) {
-			selected(side.leadId(), side.spaceIds());
-			paper.accepted(intakeOf(side.leadId()), paper.record(recordPhone()), Instant.now().minusSeconds(3600));
-		}
-		paper.pairDecided(intakeOf(sides.get(1).leadId()), intakeOf(sides.get(0).leadId()));
-		return new Held(sides.get(0), sides.get(1));
+		Passed winner = house(address);
+		selected(winner.leadId(), winner.spaceIds());
+		paper.accepted(intakeOf(winner.leadId()), paper.record(recordPhone()), Instant.now().minusSeconds(3600));
+		Passed waiting = ready(address).passed();
+		paper.pairDecided(intakeOf(waiting.leadId()), intakeOf(winner.leadId()));
+		return new Held(winner, waiting);
 	}
 
-	/** Pin (property-create paper-owner): the side that waits goes on by itself once the other side is gone. */
+	/** Pin (property-create PL-47): nobody has to check an account again, whatever the first side was. */
+	@Test
+	void heldSide_accountBehindPaper_asBefore() throws Exception {
+		Held withdrawn = accountBehindPaper("Account Behind Paper");
+		assertEquals("WAITING", caseState(withdrawn.waiting().leadId()));
+		paperOwners().withdraw(proofIdInForce(withdrawn.winner().leadId()), Instant.now());
+		assertGoesOn(withdrawn.waiting());
+
+		Held closed = accountBehindPaper("Account Behind Closed Paper");
+		assertEquals("WAITING", caseState(closed.waiting().leadId()));
+		close(closed.winner().leadId());
+		assertGoesOn(closed.waiting());
+	}
+
+	/** Pin (property-create PL-47): the first account withdraws by itself, and the one that waits completes. */
+	@Test
+	void heldSide_twoAccounts_asBefore() throws Exception {
+		Pair pair = competing("Two Accounts Street");
+		decided(pair.caseId(), "SAME_ASSET", intakeOf(pair.first().leadId()));
+		assertEquals("WAITING", caseState(pair.second().leadId()));
+		String requestId = jdbc.queryForObject("select request_id from inventory_owner_proofs where id = ?", String.class,
+				proofIdInForce(pair.first().leadId()));
+
+		assertEquals(204, withdraw(pair.first().owner(), requestId, passwordOf(pair.first().owner())).status());
+
+		assertGoesOn(pair.second().passed());
+	}
+
+	/** Pin (property-create paper-owner): the account that waits goes on by itself once the other side is gone. */
 	@Test
 	void heldSide_winnerGone_goesOn() throws Exception {
-		for (Held held : List.of(heldOfAccounts("Winner Gone Accounts"), heldOfRecords("Winner Gone Records"))) {
-			assertEquals("WAITING", caseState(held.waiting().leadId()));
-			assertEquals("CASE_OPEN", status(held.waiting().leadId()));
+		Held withdrawn = heldOfAccounts("Winner Gone Accounts");
+		assertEquals("WAITING", caseState(withdrawn.waiting().leadId()));
+		assertEquals("CASE_OPEN", status(withdrawn.waiting().leadId()));
+		paperOwners().withdraw(proofIdInForce(withdrawn.winner().leadId()), Instant.now());
+		assertGoesOn(withdrawn.waiting());
 
-			paperOwners().withdraw(proofIdInForce(held.winner().leadId()), Instant.now());
-
-			assertGoesOn(held.waiting());
-		}
-		for (Held held : List.of(heldOfAccounts("Winner Closed Accounts"), heldOfRecords("Winner Closed Records"))) {
-			assertEquals("WAITING", caseState(held.waiting().leadId()));
-
-			close(held.winner().leadId());
-
-			assertGoesOn(held.waiting());
-		}
+		Held closed = heldOfAccounts("Winner Closed Accounts");
+		assertEquals("WAITING", caseState(closed.waiting().leadId()));
+		close(closed.winner().leadId());
+		assertGoesOn(closed.waiting());
 	}
 
 	private String proofIdInForce(String leadId) {

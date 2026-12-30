@@ -221,6 +221,23 @@ class OwnerProofTest {
         }
     }
 
+    /** Thirty days after its end: what is left says that somebody recorded a paper, and nobody's name or phone. */
+    @Test
+    void typedCleared_erasesBothValuesOnce() {
+        OwnerProof refused = waiting(PaperDocumentType.SALE_CONTRACT);
+        refused.refuseEvidence(PaperRefusalReason.OTHER, "NOT_ASKED", "01MANAGER", "Unclear", CHECKED);
+
+        refused.typedCleared(CHECKED.plusSeconds(9));
+
+        assertEquals(new PaperEvidence("01PARTY", 3, PaperDocumentType.SALE_CONTRACT, LocalDate.of(2020, 5, 4), "HS-2026-00012",
+                null, null, "01SALE", NOW, null, List.of(), "NOT_ASKED", PaperRefusalReason.OTHER, null, null, null, null,
+                CHECKED.plusSeconds(9)), refused.evidenceOrNull());
+        assertEquals(CHECKED, refused.getVoidedAt());
+        assertThrows(IllegalStateException.class, () -> refused.typedCleared(CHECKED.plusSeconds(99)));
+        assertThrows(IllegalStateException.class, () -> acceptedByCall().typedCleared(CHECKED));
+        assertThrows(IllegalStateException.class, () -> proof().typedCleared(CHECKED));
+    }
+
     @Test
     void accountProof_paperCommands_throw() {
         OwnerProof waiting = proof();
