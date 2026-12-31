@@ -144,13 +144,15 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
     private static final String NEXT_PAGE =
             "SELECT listing_id FROM listing_publications WHERE listing_id > :after ORDER BY listing_id LIMIT :limit";
     /**
-     * E06S7c-D3: each listing's row, its published terms and its stored fingerprint, its KT-1 date included
-     * (listing-detail E07-S3 spec E07S3-D10); no row without a publication.
+     * E06S7c-D3: each listing's row, its published terms and its stored fingerprint, its KT-1 date (listing-detail
+     * E07-S3 spec E07S3-D10) and its photo labels (listing-publish E06-S14 spec 5.6) included; no row without a
+     * publication.
      */
     private static final String CANDIDATES = "SELECT l.id, l.code, l.unit_id, l.transaction_type, l.agreement_id,"
             + " l.state, l.created_by, l.created_at, l.row_version, l.freshness_confirmed_on, l.freshness_latest_valid,"
             + " p.monthly_rent, p.deposit_basis, p.deposit_months, p.deposit_amount, p.minimum_term_months,"
-            + " p.payment_period_months, p.went_live_at, f.visible, f.listing_row_version, f.visited_on"
+            + " p.payment_period_months, p.went_live_at, f.visible, f.listing_row_version, f.visited_on,"
+            + " f.interior_photos, f.exterior_photos"
             + " FROM listing_publications p JOIN listings l ON l.id = p.listing_id"
             + " LEFT JOIN listing_public_fingerprints f ON f.listing_id = p.listing_id"
             + " WHERE p.listing_id IN (:ids) ORDER BY p.listing_id";
@@ -217,16 +219,18 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
             + PUBLIC_LIST_DEFAULT_ORDER;
     /**
      * E06S7c-D4: a stored fingerprint was read; written only while the row still holds the values read, the KT-1 date
-     * among them (E07S3-D10; a null date compared as a value).
+     * among them (E07S3-D10; a null date compared as a value) and the two photo labels (listing-publish E06-S14 spec 5.6).
      */
     private static final String UPDATE_FINGERPRINT = "UPDATE listing_public_fingerprints SET visible = :visible,"
-            + " listing_row_version = :version, visited_on = CAST(:visitedOn AS DATE), evaluated_at = :at"
+            + " listing_row_version = :version, visited_on = CAST(:visitedOn AS DATE), interior_photos = :interior,"
+            + " exterior_photos = :exterior, evaluated_at = :at"
             + " WHERE listing_id = :id AND visible = :readVisible AND listing_row_version = :readVersion"
-            + " AND visited_on IS NOT DISTINCT FROM CAST(:readVisitedOn AS DATE)";
+            + " AND visited_on IS NOT DISTINCT FROM CAST(:readVisitedOn AS DATE)"
+            + " AND interior_photos = :readInterior AND exterior_photos = :readExterior";
     /** E06S7c-D4: none was read; a row written meanwhile wins. */
     private static final String INSERT_FINGERPRINT = "INSERT INTO listing_public_fingerprints (listing_id, visible,"
-            + " listing_row_version, visited_on, evaluated_at) VALUES (:id, :visible, :version,"
-            + " CAST(:visitedOn AS DATE), :at) ON CONFLICT (listing_id) DO NOTHING";
+            + " listing_row_version, visited_on, interior_photos, exterior_photos, evaluated_at) VALUES (:id, :visible,"
+            + " :version, CAST(:visitedOn AS DATE), :interior, :exterior, :at) ON CONFLICT (listing_id) DO NOTHING";
     /** E06S7c-D6: the fingerprints of the listings E05's event signals. */
     private static final String DELETE_FINGERPRINTS = "DELETE FROM listing_public_fingerprints WHERE listing_id IN (:ids)";
     /**
@@ -1118,11 +1122,15 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
                 : entityManager.createNativeQuery(UPDATE_FINGERPRINT)
                         .setParameter("readVisible", readOrNull.visible())
                         .setParameter("readVersion", readOrNull.listingRowVersion())
-                        .setParameter("readVisitedOn", readOrNull.visitedOnOrNull());
+                        .setParameter("readVisitedOn", readOrNull.visitedOnOrNull())
+                        .setParameter("readInterior", readOrNull.interiorPhotos())
+                        .setParameter("readExterior", readOrNull.exteriorPhotos());
         return write.setParameter("id", listingId)
                 .setParameter("visible", next.visible())
                 .setParameter("version", next.listingRowVersion())
                 .setParameter("visitedOn", next.visitedOnOrNull())
+                .setParameter("interior", next.interiorPhotos())
+                .setParameter("exterior", next.exteriorPhotos())
                 .setParameter("at", evaluatedAt)
                 .executeUpdate() == 1;
     }
@@ -1167,7 +1175,8 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
     /** One candidate row of {@link #CANDIDATES}, its terms built as {@code ListingEntityMapper.toPublication} builds them. */
     private static PublicationCandidate candidateOf(Object[] row, List<RevisionTerms.Fee> fees) {
         PublicFingerprint stored = row[18] == null ? null
-                : new PublicFingerprint((Boolean) row[18], longOf(row[19]), dateOf(row[20]));
+                : new PublicFingerprint((Boolean) row[18], longOf(row[19]), dateOf(row[20]), (Boolean) row[21],
+                        (Boolean) row[22]);
         return new PublicationCandidate(candidateRowOf(row), publishedTermsOf(row, fees),
                 new FreshnessSummary(dateOf(row[9]), (Boolean) row[10]), stored);
     }

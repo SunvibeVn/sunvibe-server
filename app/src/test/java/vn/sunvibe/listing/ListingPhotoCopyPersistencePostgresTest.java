@@ -42,12 +42,14 @@ import vn.sunvibe.EmptyTablePlan;
 import vn.sunvibe.PostgresContainerConfig;
 import vn.sunvibe.listing.core.application.shared.PhotoObjectKeys;
 import vn.sunvibe.listing.core.domain.model.listing.ListingCode;
+import vn.sunvibe.listing.core.domain.model.listing.PublicFingerprint;
 import vn.sunvibe.listing.core.domain.model.photo.ListingPhoto;
 import vn.sunvibe.listing.core.domain.model.photo.ListingPhotoVariant;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoCopy;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoCopyErrorCode;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoCopyState;
 import vn.sunvibe.listing.core.domain.model.photo.SpaceLabel;
+import vn.sunvibe.listing.core.domain.repository.ListingDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.ListingPhotoCopyDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.ListingPhotoCopyDomainRepository.PublicPhotoRow;
 import vn.sunvibe.listing.core.domain.repository.ListingPhotoCopyDomainRepository.Source;
@@ -83,6 +85,9 @@ class ListingPhotoCopyPersistencePostgresTest {
 
 	@Autowired
 	private ListingPhotoDomainRepository photos;
+
+	@Autowired
+	private ListingDomainRepository listings;
 
 	@Autowired
 	private JdbcTemplate jdbc;
@@ -579,6 +584,37 @@ class ListingPhotoCopyPersistencePostgresTest {
 				() -> assertEquals(active.subList(0, 1), tx(() -> copies.findListingsWithActiveCopies(null, 1))),
 				() -> assertEquals(active.subList(1, 2), tx(() -> copies.findListingsWithActiveCopies(active.get(0), 10))),
 				() -> assertEquals(List.of(), tx(() -> copies.findListingsWithActiveCopies(active.get(1), 10))));
+	}
+
+	/** Spec 5.6: the two photo labels of a fingerprint come back, and a stale read of either writes nothing. */
+	@Test
+	void saveFingerprint_photoFlags_roundTripAndGuard() {
+		insertPublication(listing);
+		PublicFingerprint interior = new PublicFingerprint(true, 3, DAY, true, false);
+		PublicFingerprint exterior = new PublicFingerprint(true, 3, DAY, false, true);
+
+		boolean inserted = saveFingerprint(null, interior);
+		PublicFingerprint firstBack = storedFingerprint();
+		boolean updated = saveFingerprint(interior, exterior);
+		PublicFingerprint secondBack = storedFingerprint();
+
+		assertAll(
+				() -> assertTrue(inserted),
+				() -> assertEquals(interior, firstBack),
+				() -> assertTrue(updated),
+				() -> assertEquals(exterior, secondBack),
+				() -> assertFalse(saveFingerprint(new PublicFingerprint(true, 3, DAY, true, true), interior), "the interior read"),
+				() -> assertFalse(saveFingerprint(new PublicFingerprint(true, 3, DAY, false, false), interior),
+						"the exterior read"),
+				() -> assertEquals(exterior, storedFingerprint(), "neither stale read wrote"));
+	}
+
+	private boolean saveFingerprint(PublicFingerprint readOrNull, PublicFingerprint next) {
+		return tx(() -> listings.saveFingerprint(listing, readOrNull, next, now));
+	}
+
+	private PublicFingerprint storedFingerprint() {
+		return tx(() -> listings.findPublicationCandidates(List.of(listing))).getFirst().storedOrNull();
 	}
 
 	/** Every row stays in the table after its copy is gone, so each frequent read has its index. */

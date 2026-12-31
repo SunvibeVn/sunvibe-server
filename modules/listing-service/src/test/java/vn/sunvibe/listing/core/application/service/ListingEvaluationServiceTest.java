@@ -13,6 +13,7 @@ import org.springframework.transaction.TransactionSystemException;
 import org.springframework.transaction.support.DefaultTransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 import vn.sunvibe.listing.core.application.exception.ListingNotFoundException;
+import vn.sunvibe.listing.core.application.shared.PhotoPublicationSettings;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingReviewFacts;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingRightPort;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementTermsFacts;
@@ -84,6 +85,7 @@ class ListingEvaluationServiceTest {
     private static final String RUN = "LISTING_EVALUATION_RUN";
     private static final String FAILED = "LISTING_EVALUATION_CHUNK_FAILED";
     private static final String ARCHIVE_RUN = "LISTING_ARCHIVE_RUN";
+    private static final PhotoPublicationSettings PUBLICATION_ON = new PhotoPublicationSettings(true, true);
 
     private final InMemoryListingRepository listings = new InMemoryListingRepository();
     private final StubAdvertisingRightPort rights = new StubAdvertisingRightPort();
@@ -394,6 +396,78 @@ class ListingEvaluationServiceTest {
                 () -> assertEquals(List.of(ListingChangedEvent.now(listing)), outbox.events()));
     }
 
+    // ==================== listing-publish E06-S14: the photo labels the page may show (spec 5.6, N-3) ====================
+
+    /**
+     * E06S14-D3: the owner takes the exterior item back while the listing stays visible: one save and one signal, by which
+     * the copies follow; the next run, the labels stored, neither.
+     */
+    @Test
+    void evaluate_shownLabelsChange_signalsOnce() {
+        String listing = firstSight(1).getFirst();
+        PublicFingerprint both = new PublicFingerprint(true, 7, null, true, true);
+        PublicFingerprint interiorAlone = new PublicFingerprint(true, 7, null, true, false);
+        listings.putFingerprint(listing, both);
+        photosOf(1, true, false);
+        ListingEvaluationService service = service(PUBLICATION_ON);
+
+        service.runOnceAt(now);
+        List<OutboxEvent> eventsOfFirst = outbox.events();
+        service.runOnceAt(now);
+
+        assertAll(
+                () -> assertEquals(List.of(ListingChangedEvent.now(listing)), eventsOfFirst),
+                () -> assertEquals(List.of("saveFingerprint " + listing + " " + both + " " + interiorAlone),
+                        callsNamed(listings, "saveFingerprint"), "the second run saves none"),
+                () -> assertEquals(interiorAlone, listings.fingerprints().get(listing)),
+                () -> assertEquals(eventsOfFirst, outbox.events(), "the second run signals none"));
+    }
+
+    /** Spec 5.10: with publication off no photo is shown, so the first run signals each listing whose page had some. */
+    @Test
+    void evaluate_switchOff_signalsOnceWhereItHadPhotos() {
+        List<String> ids = storedVisible(3);
+        listings.putFingerprint(ids.get(0), new PublicFingerprint(true, 7, null, true, true));
+        listings.putFingerprint(ids.get(2), new PublicFingerprint(true, 7, null, false, true));
+        ListingEvaluationService service = service(PhotoPublicationSettings.OFF);
+
+        service.runOnceAt(now);
+        List<OutboxEvent> eventsOfFirst = outbox.events();
+        service.runOnceAt(now);
+
+        assertAll(
+                () -> assertEquals(List.of(ListingChangedEvent.now(ids.get(0)), ListingChangedEvent.now(ids.get(2))),
+                        eventsOfFirst),
+                () -> assertEquals(Set.of(new PublicFingerprint(true, 7)), Set.copyOf(listings.fingerprints().values())),
+                () -> assertEquals(eventsOfFirst, outbox.events(), "the second run signals none"));
+    }
+
+    /** N-4: no public answer carries a photo yet, so photos that join or leave do not move the time of the last change. */
+    @Test
+    void evaluate_photosOnlyChange_publicTimeStays() {
+        List<String> ids = storedVisible(2);
+        listings.putFingerprint(ids.get(1), new PublicFingerprint(true, 7, null, true, true));
+        photosOf(2, false, false);
+
+        service(PUBLICATION_ON).runOnceAt(now);
+
+        assertAll(
+                () -> assertEquals(ids.stream().map(ListingChangedEvent::now).toList(), outbox.events(), "both signalled"),
+                () -> assertEquals(List.of(), callsNamed(listings, "markPublicChanged")));
+    }
+
+    /** A hidden page shows no photo, whatever the agreement lets it show. */
+    @Test
+    void evaluate_hiddenListing_flagsFalse() {
+        List<String> ids = firstSight(2);
+        units.availability(new UnitAvailabilityFacts(unitOf(1), "P101", "OCCUPIED", false));
+
+        service(PUBLICATION_ON).runOnceAt(now);
+
+        assertEquals(Map.of(ids.get(0), new PublicFingerprint(false, 7, null, false, false),
+                ids.get(1), new PublicFingerprint(true, 7, null, true, true)), listings.fingerprints());
+    }
+
     /** LJ-16: another run holds the lease: the run claims and reads nothing else. */
     @Test
     void runOnceAt_leaseTaken_nothingRead() {
@@ -593,7 +667,8 @@ class ListingEvaluationServiceTest {
         firstSight(1);
         ListingEvaluationService bean = new ListingEvaluationService(listings,
                 new DisplayConditionsAssembler(rights, units, listings), new VisitDateAssembler(new StubVisitDatePort()),
-                new RecordingAgreementEndUseCase(), outbox, new TransactionTemplate(new NoDatabaseTransactions()));
+                new RecordingAgreementEndUseCase(), outbox, PhotoPublicationSettings.OFF,
+                new TransactionTemplate(new NoDatabaseTransactions()));
 
         bean.runOnceAt(now);
         bean.runOnceAt(now.plusSeconds(30));
@@ -923,7 +998,7 @@ class ListingEvaluationServiceTest {
                                                     RecordingEventOutboxPort events, int chunkSize) {
         return new ListingEvaluationService(repository, new DisplayConditionsAssembler(rightPort, unitPort, repository),
                 new VisitDateAssembler(new StubVisitDatePort()), new RecordingAgreementEndUseCase(), events,
-                new TransactionTemplate(manager), chunkSize);
+                PhotoPublicationSettings.OFF, new TransactionTemplate(manager), chunkSize);
     }
 
     /** The six-argument {@code service} above, reading the visit dates through the port given. */
@@ -933,15 +1008,28 @@ class ListingEvaluationServiceTest {
                                                     int chunkSize) {
         return new ListingEvaluationService(repository, new DisplayConditionsAssembler(rightPort, unitPort, repository),
                 new VisitDateAssembler(visitDates), new RecordingAgreementEndUseCase(), events,
-                new TransactionTemplate(manager), chunkSize);
+                PhotoPublicationSettings.OFF, new TransactionTemplate(manager), chunkSize);
     }
 
     /** The service over the class's stubs and outbox, the repository and the archive pass's double given. */
     private ListingEvaluationService service(RecordingAgreementEndUseCase ends, InMemoryListingRepository repository,
                                              int chunkSize) {
         return new ListingEvaluationService(repository, new DisplayConditionsAssembler(rights, units, repository),
-                new VisitDateAssembler(new StubVisitDatePort()), ends, outbox,
+                new VisitDateAssembler(new StubVisitDatePort()), ends, outbox, PhotoPublicationSettings.OFF,
                 new TransactionTemplate(new NoDatabaseTransactions()), chunkSize);
+    }
+
+    /** The service over the class's stubs, with photo publication as given. */
+    private ListingEvaluationService service(PhotoPublicationSettings photos) {
+        return new ListingEvaluationService(listings, new DisplayConditionsAssembler(rights, units, listings),
+                new VisitDateAssembler(new StubVisitDatePort()), new RecordingAgreementEndUseCase(), outbox, photos,
+                new TransactionTemplate(new NoDatabaseTransactions()), 250);
+    }
+
+    /** E05's review of listing {@code n} allows, with the two photo items given. */
+    private void photosOf(int n, boolean interior, boolean exterior) {
+        rights.review(new AdvertisingReviewFacts(unitOf(n), agreementOf(n), false, true, List.of(), null, interior,
+                exterior, terms(), null, null));
     }
 
     /** The lines of the archive pass. */
