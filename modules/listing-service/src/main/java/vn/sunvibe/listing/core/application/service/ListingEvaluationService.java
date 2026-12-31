@@ -6,6 +6,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
+import vn.sunvibe.listing.core.application.shared.PhotoPublicationSettings;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingRightPort;
 import vn.sunvibe.listing.core.application.usecase.EndedListingsPage;
 import vn.sunvibe.listing.core.application.usecase.ListingAgreementEndUseCase;
@@ -13,6 +14,7 @@ import vn.sunvibe.listing.core.application.usecase.ListingEvaluationUseCase;
 import vn.sunvibe.listing.core.domain.model.listing.FreshnessSummary;
 import vn.sunvibe.listing.core.domain.model.listing.ListingConditions;
 import vn.sunvibe.listing.core.domain.model.listing.PublicFingerprint;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoDisplayScope;
 import vn.sunvibe.listing.core.domain.policy.listing.ListingDisplayPolicy;
 import vn.sunvibe.listing.core.domain.repository.ListingDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.PublicationCandidate;
@@ -44,7 +46,8 @@ import java.util.UUID;
  * and their facts first (the set form of the display facts), then for each listing in id order decides whether the public
  * read would show it now, by its rule (listing-publish BR-11, listing BR-4: an unreadable fact is not visible, fail
  * closed), reads the KT-1 dates of the visible ones (listing-detail E07-S3 spec E07S3-D10), and for each listing whose
- * fingerprint (visible, data version, KT-1 date) differs from the stored one writes the new one
+ * fingerprint (visible, data version, KT-1 date, the photo labels a visible page may show while photo publication is on:
+ * listing-publish E06-S14 spec 5.6) differs from the stored one writes the new one
  * with the guarded write and appends the listing's signal, due now, whether or not the write wrote (LJ-23). A failed chunk
  * is counted and logged, and the walk goes on. The claim, a page read and the release are not caught (plan E06S7c-P4); a
  * release that fails after the walk failed is added to the walk's exception as suppressed.
@@ -69,6 +72,8 @@ public class ListingEvaluationService implements ListingEvaluationUseCase {
     /** The system archive's use case, whose methods open their own transactions (listing-publish E06-S9 E06S9-D9). */
     private final ListingAgreementEndUseCase agreementEnds;
     private final EventOutboxPort outbox;
+    /** Whether a page may show photos at all (listing-publish E06-S14 spec 5.10). */
+    private final PhotoPublicationSettings photoPublication;
     /** The claim, each chunk and the release: read-write, READ COMMITTED. */
     private final TransactionTemplate writes;
     /** The pages: read-only. */
@@ -78,14 +83,16 @@ public class ListingEvaluationService implements ListingEvaluationUseCase {
     @Autowired
     public ListingEvaluationService(ListingDomainRepository listings, DisplayConditionsAssembler assembler,
                                     VisitDateAssembler visitDates, ListingAgreementEndUseCase agreementEnds,
-                                    EventOutboxPort outbox, TransactionTemplate transactions) {
-        this(listings, assembler, visitDates, agreementEnds, outbox, transactions, CHUNK_SIZE);
+                                    EventOutboxPort outbox, PhotoPublicationSettings photoPublication,
+                                    TransactionTemplate transactions) {
+        this(listings, assembler, visitDates, agreementEnds, outbox, photoPublication, transactions, CHUNK_SIZE);
     }
 
     /** The chunk size is a seam of the unit tests; production uses {@link #CHUNK_SIZE}. */
     ListingEvaluationService(ListingDomainRepository listings, DisplayConditionsAssembler assembler,
                              VisitDateAssembler visitDates, ListingAgreementEndUseCase agreementEnds,
-                             EventOutboxPort outbox, TransactionTemplate transactions, int chunkSize) {
+                             EventOutboxPort outbox, PhotoPublicationSettings photoPublication,
+                             TransactionTemplate transactions, int chunkSize) {
         if (chunkSize < 1 || chunkSize > CHUNK_SIZE) {
             throw new IllegalArgumentException("a chunk holds 1 to " + CHUNK_SIZE + " listings");
         }
@@ -94,6 +101,7 @@ public class ListingEvaluationService implements ListingEvaluationUseCase {
         this.visitDates = visitDates;
         this.agreementEnds = agreementEnds;
         this.outbox = outbox;
+        this.photoPublication = photoPublication;
         this.chunkSize = chunkSize;
         this.writes = new TransactionTemplate(transactions.getTransactionManager());
         this.writes.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
@@ -245,8 +253,10 @@ public class ListingEvaluationService implements ListingEvaluationUseCase {
         for (int index = 0; index < candidates.size(); index++) {
             PublicationCandidate candidate = candidates.get(index);
             String listingId = candidate.row().listingId();
+            PhotoDisplayScope photos = visible[index] && photoPublication.publicationEnabled()
+                    ? conditions.get(index).photos() : PhotoDisplayScope.NONE;
             PublicFingerprint current = new PublicFingerprint(visible[index], candidate.row().rowVersion(),
-                    visible[index] ? datesOfVisible.get(listingId) : null);
+                    visible[index] ? datesOfVisible.get(listingId) : null, photos.interior(), photos.exterior());
             if (current.differsFrom(candidate.storedOrNull())) {
                 if (publicChange(candidate.storedOrNull(), current)) {
                     listings.markPublicChanged(listingId, now);
@@ -259,7 +269,10 @@ public class ListingEvaluationService implements ListingEvaluationUseCase {
         return new ChunkResult(changed, unreadable);
     }
 
-    /** E07S4-D7: shown now, and either last seen hidden or with another KT-1 date; a row version alone is internal. */
+    /**
+     * E07S4-D7: shown now, and either last seen hidden or with another KT-1 date; a row version alone is internal, and so
+     * are the photo labels while no public answer carries a photo (listing-publish E06-S14 spec 5.6, N-4).
+     */
     private static boolean publicChange(PublicFingerprint storedOrNull, PublicFingerprint current) {
         return storedOrNull != null && current.visible() && (!storedOrNull.visible()
                 || !Objects.equals(storedOrNull.visitedOnOrNull(), current.visitedOnOrNull()));

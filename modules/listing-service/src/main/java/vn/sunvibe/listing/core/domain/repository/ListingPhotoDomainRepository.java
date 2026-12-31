@@ -6,9 +6,11 @@ import vn.sunvibe.listing.core.domain.model.photo.ListingPhoto;
 import vn.sunvibe.listing.core.domain.model.photo.ListingPhotoVariant;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoArrangement;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoRejectionReason;
+import vn.sunvibe.listing.core.domain.model.photo.SpaceLabel;
 import vn.sunvibe.media.common.VariantKind;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -168,6 +170,12 @@ public interface ListingPhotoDomainRepository {
     /** The processed copies recorded for these photos. */
     Set<StoredVariant> findVariantKeysOf(Collection<String> photoIds);
 
+    /**
+     * The READY photos of the revision that were not removed from it, in the Sale's order, each with its place among them
+     * and with whether it is marked (listing-publish E06-S14 spec 5.3). A photo whose file never came has no place.
+     */
+    List<ReadyPhoto> findReadyPhotos(String listingId, int revisionNo);
+
     /** A photo of a revision with its membership. */
     record Member(RevisionPhotoEntry entry, ListingPhoto photo) {
     }
@@ -184,5 +192,19 @@ public interface ListingPhotoDomainRepository {
 
     /** One processed copy: of which photo, made by which attempt, and which of the three it is. */
     record StoredVariant(String photoId, int attempt, VariantKind kind) {
+    }
+
+    /**
+     * A READY photo of a revision, not removed from it (listing-publish E06-S14 spec 5.3): its place among those photos
+     * counted from 1, and whether it may not be used again ({@link #bar}).
+     */
+    record ReadyPhoto(String photoId, int place, boolean cover, SpaceLabel label, String captionOrNull,
+                      LocalDate capturedOn, boolean marked) {
+
+        /** A caption never reaches a log through this text (SV-388 item 4). */
+        @Override
+        public String toString() {
+            return "ReadyPhoto[" + photoId + ", place=" + place + ", label=" + label + ", marked=" + marked + "]";
+        }
     }
 }

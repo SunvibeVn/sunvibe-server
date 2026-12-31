@@ -22,11 +22,17 @@ import com.tngtech.archunit.core.importer.ImportOption;
 
 import vn.sunvibe.listing.core.application.command.PhotoCreateCommand;
 import vn.sunvibe.listing.core.application.query.ListingPhotoView;
+import vn.sunvibe.listing.core.application.query.ListingPublicPhotoView;
+import vn.sunvibe.listing.core.application.query.ListingPublicPreviewView;
 import vn.sunvibe.listing.core.domain.model.photo.DraftPhotos;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoStatus;
+import vn.sunvibe.listing.core.domain.model.photo.ShownPhoto;
 import vn.sunvibe.listing.core.domain.model.photo.SpaceLabel;
+import vn.sunvibe.listing.core.domain.repository.ListingPhotoCopyDomainRepository.PublicPhotoRow;
+import vn.sunvibe.listing.core.domain.repository.ListingPhotoDomainRepository.ReadyPhoto;
 import vn.sunvibe.listing.core.presentation.dto.request.ListingPhotoCreateRequest;
 import vn.sunvibe.listing.core.presentation.dto.response.ListingPhotoItemResponse;
+import vn.sunvibe.listing.core.presentation.dto.response.ListingPublicPreviewPhotoResponse;
 
 /**
  * A photo's caption never reaches a log through the text of a record that carries it (listing-publish E06-S11
@@ -47,7 +53,13 @@ class ListingCaptionTextTest {
 			new PhotoCreateCommand(ID, 1, ID, ID, DAY, SpaceLabel.BEDROOM, CAPTION, true, true, true, 1L, "a".repeat(64)),
 			new DraftPhotos(1, 0, true, List.of(CAPTION)),
 			new ListingPhotoItemResponse(ID, "READY", "BEDROOM", CAPTION, DAY, ID, null, AT, null, 1L, null, false, true),
-			new ListingPhotoCreateRequest(ID, ID, "2026-12-21", "BEDROOM", CAPTION, true, true, true, 1L, "a".repeat(64)));
+			new ListingPhotoCreateRequest(ID, ID, "2026-12-21", "BEDROOM", CAPTION, true, true, true, 1L, "a".repeat(64)),
+			new ShownPhoto(ID, SpaceLabel.BEDROOM, true, CAPTION, DAY),
+			new ReadyPhoto(ID, 1, true, SpaceLabel.BEDROOM, CAPTION, DAY, false),
+			new PublicPhotoRow(ID, 1, true, SpaceLabel.BEDROOM, CAPTION, DAY, 1_600, 1_200, 400, 300),
+			new ListingPublicPhotoView(ID, 1_600, 1_200, 400, 300, true, CAPTION),
+			new ListingPublicPreviewView.Photo(ID, true, CAPTION),
+			new ListingPublicPreviewPhotoResponse(ID, true, CAPTION));
 
 	@Test
 	void toString_everyRecordWithCaption_captionNotInIt() {

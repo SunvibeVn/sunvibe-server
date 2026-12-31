@@ -8,6 +8,7 @@ import vn.sunvibe.listing.core.application.query.ListingPublicPreviewView;
 import vn.sunvibe.listing.core.application.query.ListingPublicView;
 import vn.sunvibe.listing.core.presentation.dto.response.ListingPublicCardResponse;
 import vn.sunvibe.listing.core.presentation.dto.response.ListingPublicListResponse;
+import vn.sunvibe.listing.core.presentation.dto.response.ListingPublicPreviewPhotoResponse;
 import vn.sunvibe.listing.core.presentation.dto.response.ListingPublicPreviewResponse;
 import vn.sunvibe.listing.core.presentation.dto.response.ListingPublicResponse;
 import vn.sunvibe.listing.core.presentation.dto.response.ListingTermsResponse;
@@ -25,6 +26,7 @@ public class ListingPublicResponseConverter {
 
     private final ListingResponseConverter responses;
 
+    /** The view's photos are left out: the public answer has no field for them (listing-publish E06-S14 spec 4.2). */
     public ListingPublicResponse toResponse(ListingPublicView view) {
         return new ListingPublicResponse(view.code(), view.transactionType(), view.propertyTypeOrNull(),
                 view.provinceCodeOrNull(), view.wardCodeOrNull(), view.urlWords(), view.provinceNameOrNull(),
@@ -59,6 +61,9 @@ public class ListingPublicResponseConverter {
                 view.bathroomsOrNull(), view.areaSqmOrNull(),
                 view.termsOrNull() == null ? null : responses.toTerms(view.termsOrNull()), view.titleOrNull(),
                 view.descriptionOrNull(), ListingResponseConverter.toFeatures(view.features()), view.liveOnOrNull(),
-                view.lastConfirmedOnOrNull());
+                view.lastConfirmedOnOrNull(),
+                view.photos().stream().map(photo -> new ListingPublicPreviewPhotoResponse(photo.photoId(), photo.cover(),
+                        photo.captionOrNull())).toList(),
+                view.photosTakenOnOrNull());
     }
 }

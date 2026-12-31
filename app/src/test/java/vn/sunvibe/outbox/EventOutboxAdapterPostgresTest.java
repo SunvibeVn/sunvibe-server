@@ -119,14 +119,19 @@ class EventOutboxAdapterPostgresTest extends OutboxPostgresTestBase {
 		assertThat(count("outbox_events")).isZero();
 	}
 
-	/** listing-detail E07-S4 spec E07S4-D1: each listing event of the running application is one row for the web app. */
+	/**
+	 * listing-detail E07-S4 spec E07S4-D1, listing-publish E06-S14 spec 5.7: each listing event of the running application is
+	 * one row for the web app and one for the public copies of the photos.
+	 */
 	@Test
 	void append_listingChangedOnProductionList_oneRowForListingPage() {
 		inTransaction(status -> adapter(OutboxSubscriptions.production()).append(ListingChangedEvent.now(UNIT_ID)));
 
-		assertThat(jdbc.queryForList("SELECT consumer, event_type, aggregate_id FROM outbox_events")).singleElement()
-				.isEqualTo(Map.of("consumer", "listing-page", "event_type", "listing.listing-changed", "aggregate_id",
-						UNIT_ID));
+		assertThat(jdbc.queryForList("SELECT consumer, event_type, aggregate_id FROM outbox_events ORDER BY consumer"))
+				.containsExactly(
+						Map.of("consumer", "listing-page", "event_type", "listing.listing-changed", "aggregate_id", UNIT_ID),
+						Map.of("consumer", "listing-photo-copies", "event_type", "listing.listing-changed", "aggregate_id",
+								UNIT_ID));
 	}
 
 	@Test

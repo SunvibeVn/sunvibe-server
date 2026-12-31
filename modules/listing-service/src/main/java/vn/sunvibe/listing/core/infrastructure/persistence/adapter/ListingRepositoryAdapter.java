@@ -78,6 +78,7 @@ import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingPubl
 import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingRevisionFeeJpaRepository;
 import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingRevisionJpaRepository;
 import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingRevisionReviewJpaRepository;
+import vn.sunvibe.listing.core.infrastructure.persistence.support.ListingPhotoCopySql;
 
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -128,9 +129,14 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
     /** E06-S6 spec E06S6-D5 step (6): a put live's working set is its target, the approved and the live revision. */
     private static final List<RevisionStatus> PUT_LIVE_STATUSES = List.of(RevisionStatus.APPROVED,
             RevisionStatus.LIVE);
-    /** E06S7-D3: the listing's publication row deleted, its fee rows by the cascade; the row version it held, if any. */
-    private static final String DELETE_PUBLICATION =
-            "DELETE FROM listing_publications WHERE listing_id = ?1 RETURNING row_version";
+    /**
+     * E06S7-D3: the listing's publication row deleted, its fee and image rows by the cascade; the row version it held, if
+     * any, and the image ids it showed (listing-publish E06-S14 spec 5.5), null for none. The inner read sees the
+     * statement's snapshot, so the rows the cascade takes are still in it.
+     */
+    private static final String DELETE_PUBLICATION = "DELETE FROM listing_publications WHERE listing_id = ?1"
+            + " RETURNING row_version, (SELECT string_agg(CAST(image_id AS text), ' ') FROM listing_publication_photos"
+            + " WHERE listing_id = ?1)";
     /**
      * listing-detail E07-S4 spec E07S4-D7: the last public change moved forward only, an empty one counted from the put
      * live; no other column, the row version neither.
@@ -144,13 +150,15 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
     private static final String NEXT_PAGE =
             "SELECT listing_id FROM listing_publications WHERE listing_id > :after ORDER BY listing_id LIMIT :limit";
     /**
-     * E06S7c-D3: each listing's row, its published terms and its stored fingerprint, its KT-1 date included
-     * (listing-detail E07-S3 spec E07S3-D10); no row without a publication.
+     * E06S7c-D3: each listing's row, its published terms and its stored fingerprint, its KT-1 date (listing-detail
+     * E07-S3 spec E07S3-D10) and its photo labels (listing-publish E06-S14 spec 5.6) included; no row without a
+     * publication.
      */
     private static final String CANDIDATES = "SELECT l.id, l.code, l.unit_id, l.transaction_type, l.agreement_id,"
             + " l.state, l.created_by, l.created_at, l.row_version, l.freshness_confirmed_on, l.freshness_latest_valid,"
             + " p.monthly_rent, p.deposit_basis, p.deposit_months, p.deposit_amount, p.minimum_term_months,"
-            + " p.payment_period_months, p.went_live_at, f.visible, f.listing_row_version, f.visited_on"
+            + " p.payment_period_months, p.went_live_at, f.visible, f.listing_row_version, f.visited_on,"
+            + " f.interior_photos, f.exterior_photos"
             + " FROM listing_publications p JOIN listings l ON l.id = p.listing_id"
             + " LEFT JOIN listing_public_fingerprints f ON f.listing_id = p.listing_id"
             + " WHERE p.listing_id IN (:ids) ORDER BY p.listing_id";
@@ -217,16 +225,18 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
             + PUBLIC_LIST_DEFAULT_ORDER;
     /**
      * E06S7c-D4: a stored fingerprint was read; written only while the row still holds the values read, the KT-1 date
-     * among them (E07S3-D10; a null date compared as a value).
+     * among them (E07S3-D10; a null date compared as a value) and the two photo labels (listing-publish E06-S14 spec 5.6).
      */
     private static final String UPDATE_FINGERPRINT = "UPDATE listing_public_fingerprints SET visible = :visible,"
-            + " listing_row_version = :version, visited_on = CAST(:visitedOn AS DATE), evaluated_at = :at"
+            + " listing_row_version = :version, visited_on = CAST(:visitedOn AS DATE), interior_photos = :interior,"
+            + " exterior_photos = :exterior, evaluated_at = :at"
             + " WHERE listing_id = :id AND visible = :readVisible AND listing_row_version = :readVersion"
-            + " AND visited_on IS NOT DISTINCT FROM CAST(:readVisitedOn AS DATE)";
+            + " AND visited_on IS NOT DISTINCT FROM CAST(:readVisitedOn AS DATE)"
+            + " AND interior_photos = :readInterior AND exterior_photos = :readExterior";
     /** E06S7c-D4: none was read; a row written meanwhile wins. */
     private static final String INSERT_FINGERPRINT = "INSERT INTO listing_public_fingerprints (listing_id, visible,"
-            + " listing_row_version, visited_on, evaluated_at) VALUES (:id, :visible, :version,"
-            + " CAST(:visitedOn AS DATE), :at) ON CONFLICT (listing_id) DO NOTHING";
+            + " listing_row_version, visited_on, interior_photos, exterior_photos, evaluated_at) VALUES (:id, :visible,"
+            + " :version, CAST(:visitedOn AS DATE), :interior, :exterior, :at) ON CONFLICT (listing_id) DO NOTHING";
     /** E06S7c-D6: the fingerprints of the listings E05's event signals. */
     private static final String DELETE_FINGERPRINTS = "DELETE FROM listing_public_fingerprints WHERE listing_id IN (:ids)";
     /**
@@ -1118,11 +1128,15 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
                 : entityManager.createNativeQuery(UPDATE_FINGERPRINT)
                         .setParameter("readVisible", readOrNull.visible())
                         .setParameter("readVersion", readOrNull.listingRowVersion())
-                        .setParameter("readVisitedOn", readOrNull.visitedOnOrNull());
+                        .setParameter("readVisitedOn", readOrNull.visitedOnOrNull())
+                        .setParameter("readInterior", readOrNull.interiorPhotos())
+                        .setParameter("readExterior", readOrNull.exteriorPhotos());
         return write.setParameter("id", listingId)
                 .setParameter("visible", next.visible())
                 .setParameter("version", next.listingRowVersion())
                 .setParameter("visitedOn", next.visitedOnOrNull())
+                .setParameter("interior", next.interiorPhotos())
+                .setParameter("exterior", next.exteriorPhotos())
                 .setParameter("at", evaluatedAt)
                 .executeUpdate() == 1;
     }
@@ -1167,7 +1181,8 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
     /** One candidate row of {@link #CANDIDATES}, its terms built as {@code ListingEntityMapper.toPublication} builds them. */
     private static PublicationCandidate candidateOf(Object[] row, List<RevisionTerms.Fee> fees) {
         PublicFingerprint stored = row[18] == null ? null
-                : new PublicFingerprint((Boolean) row[18], longOf(row[19]), dateOf(row[20]));
+                : new PublicFingerprint((Boolean) row[18], longOf(row[19]), dateOf(row[20]), (Boolean) row[21],
+                        (Boolean) row[22]);
         return new PublicationCandidate(candidateRowOf(row), publishedTermsOf(row, fees),
                 new FreshnessSummary(dateOf(row[9]), (Boolean) row[10]), stored);
     }
@@ -1249,15 +1264,17 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
      * rows go by the cascade) and the pending one inserted with its fee rows by {@code persist}, its row version one
      * above the deleted row's (0 for none), then flushed and detached; with no pending publication (E06S7-D11) none is
      * written. A resume and a reinstatement write it the same way. The time given, the command's, is the row's last public
-     * change (listing-detail E07-S4 spec E07S4-D7). Nothing else writes the public data of the two tables.
+     * change (listing-detail E07-S4 spec E07S4-D7). Nothing else writes the public data of the publication and its fees;
+     * an image row is also inserted when its copy goes live and deleted when the copy starts to be removed
+     * (listing-publish E06-S14 spec 5.3, 5.4).
      */
     private void writePublication(Listing listing, Instant publicChangedAt) {
         if (!listing.publicationWriteDue()) {
             return;
         }
-        List<?> deleted = entityManager.createNativeQuery(DELETE_PUBLICATION).setParameter(1, listing.id())
-                .getResultList();
-        long rowVersion = deleted.isEmpty() ? 0L : ((Number) deleted.getFirst()).longValue() + 1;
+        List<Object[]> deleted = resultRows(entityManager.createNativeQuery(DELETE_PUBLICATION)
+                .setParameter(1, listing.id()).getResultList());
+        long rowVersion = deleted.isEmpty() ? 0L : longOf(deleted.getFirst()[0]) + 1;
         Optional<ListingPublication> pending = listing.pendingPublication();
         if (pending.isEmpty()) {
             return;
@@ -1269,6 +1286,25 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
         entityManager.flush();
         entityManager.detach(row);
         feeRows.forEach(entityManager::detach);
+        if (!deleted.isEmpty() && deleted.getFirst()[1] != null) {
+            linkImagesAgain(listing, List.of(((String) deleted.getFirst()[1]).split(" ")));
+        }
+    }
+
+    /**
+     * listing-publish E06-S14 spec 5.5: the copies the replaced row showed stay public when they are still live and their
+     * photo is in the new live revision and not marked, with the place, the cover and the caption of that revision. The
+     * others leave the public answer here; their removal follows the put live's event.
+     */
+    private void linkImagesAgain(Listing listing, List<String> imageIds) {
+        ListingRevision live = listing.revisions().stream()
+                .filter(revision -> revision.status() == RevisionStatus.LIVE).findFirst()
+                .orElseThrow(() -> new IllegalStateException("a publication shows a live revision"));
+        entityManager.createNativeQuery(ListingPhotoCopySql.LINK_IMAGES)
+                .setParameter("listingId", listing.id())
+                .setParameter("revisionNo", live.revisionNo())
+                .setParameter("imageIds", imageIds)
+                .executeUpdate();
     }
 
     /**

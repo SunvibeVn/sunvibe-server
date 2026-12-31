@@ -16,6 +16,7 @@ import vn.sunvibe.listing.core.domain.model.listing.ListingConditions;
 import vn.sunvibe.listing.core.domain.model.listing.ListingState;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionTerms;
 import vn.sunvibe.listing.core.domain.model.listing.UnitAvailability;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoDisplayScope;
 import vn.sunvibe.listing.core.domain.repository.ListingDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.ListingRow;
 
@@ -111,7 +112,7 @@ public class DisplayConditionsAssembler {
         FreshnessSummary freshness = listings.findFreshnessSummary(row.listingId());
         return new ListingConditions(row.listingId(), conditions(state, advertising, unit, freshness),
                 unitFacts.map(UnitAvailabilityFacts::usableSourceIds).orElse(List.of()),
-                review.map(AdvertisingReviewFacts::endDateOrNull).orElse(null));
+                review.map(AdvertisingReviewFacts::endDateOrNull).orElse(null), photosOf(review.orElse(null)));
     }
 
     /**
@@ -183,7 +184,8 @@ public class DisplayConditionsAssembler {
 
     /**
      * One row's entry; a fact listing does not know leaves it without facts (fail closed, E06S1-D9). E05's end date is
-     * read as it is, so it stays in an entry without facts too (listing-publish E06-S16a spec E06S16a-D3).
+     * read as it is, so it stays in an entry without facts too (listing-publish E06-S16a spec E06S16a-D3); the photo
+     * labels do not (listing-publish E06-S14 spec 5.6).
      */
     private static ListingConditions entryOf(ListingRow row, AdvertisingReviewFacts reviewOrNull,
                                              UnitAvailabilityFacts unitOrNull, FreshnessSummary freshness,
@@ -193,10 +195,17 @@ public class DisplayConditionsAssembler {
             Advertising advertising = reviewOrNull == null ? Advertising.NONE : reviewed(reviewOrNull, now);
             Unit unit = unitOrNull == null ? Unit.UNKNOWN : unitOf(unitOrNull);
             return new ListingConditions(row.listingId(), conditions(row.storedState(), advertising, unit, freshness),
-                    unitOrNull == null ? List.of() : unitOrNull.usableSourceIds(), endDateOrNull);
+                    unitOrNull == null ? List.of() : unitOrNull.usableSourceIds(), endDateOrNull,
+                    photosOf(reviewOrNull));
         } catch (IllegalStateException e) {
-            return new ListingConditions(row.listingId(), null, List.of(), endDateOrNull);
+            return new ListingConditions(row.listingId(), null, List.of(), endDateOrNull, PhotoDisplayScope.NONE);
         }
+    }
+
+    /** The photo labels E05's review answer lets the public see now; none where it answers nothing. */
+    private static PhotoDisplayScope photosOf(AdvertisingReviewFacts reviewOrNull) {
+        return reviewOrNull == null ? PhotoDisplayScope.NONE
+                : new PhotoDisplayScope(reviewOrNull.interiorPhotos(), reviewOrNull.exteriorPhotos());
     }
 
     /** A port's answers by their key; a key answered twice is a broken port (java-core.md: duplicates on purpose). */

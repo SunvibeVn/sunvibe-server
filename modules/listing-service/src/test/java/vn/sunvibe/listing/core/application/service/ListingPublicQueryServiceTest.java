@@ -18,8 +18,12 @@ import vn.sunvibe.listing.core.domain.model.listing.ListingState;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionStatus;
 import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
 import vn.sunvibe.listing.core.domain.model.listing.UnitSnapshot;
+import vn.sunvibe.listing.core.domain.model.photo.SpaceLabel;
 import vn.sunvibe.listing.core.domain.policy.listing.FreshnessPolicy;
+import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoCopyRepository;
+import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
+import vn.sunvibe.listing.core.testsupport.ReadyPhotos;
 import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
 import vn.sunvibe.listing.core.testsupport.StubUnitInventoryPort;
@@ -68,13 +72,13 @@ class ListingPublicQueryServiceTest {
 
     private ListingPublicQueryService service() {
         return new ListingPublicQueryService(listings, new DisplayConditionsAssembler(rights, units, listings), wards,
-                new VisitDateAssembler(new StubVisitDatePort()));
+                new VisitDateAssembler(new StubVisitDatePort()), ShownPhotosAssemblerTest.noPhoto());
     }
 
     /** {@link #service()} reading the visit dates through the port given. */
     private ListingPublicQueryService service(VisitDatePort visitDates) {
         return new ListingPublicQueryService(listings, new DisplayConditionsAssembler(rights, units, listings), wards,
-                new VisitDateAssembler(visitDates));
+                new VisitDateAssembler(visitDates), ShownPhotosAssemblerTest.noPhoto());
     }
 
     /** PB-1 unit part: every condition holding answers the public data, the live date and the confirmation date. */
@@ -198,7 +202,7 @@ class ListingPublicQueryServiceTest {
         };
         ListingPublicQueryService service = new ListingPublicQueryService(listings,
                 new DisplayConditionsAssembler(failing, units, listings), wards,
-                new VisitDateAssembler(new StubVisitDatePort()));
+                new VisitDateAssembler(new StubVisitDatePort()), ShownPhotosAssemblerTest.noPhoto());
 
         assertSame(down, assertThrows(IllegalArgumentException.class, () -> service.publicListing(CODE.value())));
     }
@@ -249,7 +253,7 @@ class ListingPublicQueryServiceTest {
         world(ListingState.PUBLISHED);
         ListingPublicQueryService service = new ListingPublicQueryService(listings,
                 new DisplayConditionsAssembler(rights, units, listings), new StubWardCatalogPort(),
-                new VisitDateAssembler(new StubVisitDatePort()));
+                new VisitDateAssembler(new StubVisitDatePort()), ShownPhotosAssemblerTest.noPhoto());
 
         IllegalStateException failure = assertThrows(IllegalStateException.class,
                 () -> service.publicListing(CODE.value()));
@@ -352,6 +356,73 @@ class ListingPublicQueryServiceTest {
 
         assertEquals(List.of("paused 0", "E05 not allowed 0"), List.of("paused " + pausedCalls,
                 "E05 not allowed " + (visitDates.calls().size() - pausedCalls)));
+    }
+
+    /**
+     * listing-publish E06-S14 spec 5.6: the shown photos in their order with their cover and the earliest day, asked with
+     * the permission of the one answer E05 gave. The view's text names none of it.
+     */
+    @Test
+    void publicListing_livePhotos_viewHoldsThemInOrder() {
+        world(ListingState.PUBLISHED);
+        InMemoryListingPhotoCopyRepository copies = livePhotos();
+        ListingPublicQueryService service = service(new ShownPhotosAssembler(copies, ShownPhotosAssemblerTest.ON));
+
+        ListingPublicView both = service.publicListing(CODE.value());
+        rights.review(review(true, false));
+        ListingPublicView interiorOnly = service.publicListing(CODE.value());
+        int asked = rights.calls().size();
+        ListingPublicView publicationOff = service().publicListing(CODE.value());
+
+        assertAll(
+                () -> assertEquals(List.of(ShownPhotosAssemblerTest.view(2, false), ShownPhotosAssemblerTest.view(3, true)),
+                        both.photos()),
+                () -> assertEquals(ReadyPhotos.capturedOn(2), both.photosTakenOnOrNull()),
+                () -> assertEquals(List.of(ShownPhotosAssemblerTest.view(2, true)), interiorOnly.photos()),
+                () -> assertEquals("ListingPublicView[hidden]", both.toString()),
+                () -> assertEquals(2, asked, "one question to E05 for each read"),
+                () -> assertEquals(List.of(), publicationOff.photos()),
+                () -> assertNull(publicationOff.photosTakenOnOrNull()));
+    }
+
+    /** The photos of a hidden listing are not read: stored Paused, or hidden by a display condition. */
+    @Test
+    void publicListing_hiddenListing_photosNotRead() {
+        InMemoryListingPhotoCopyRepository copies = livePhotos();
+        ListingPublicQueryServiceTest paused = new ListingPublicQueryServiceTest();
+        paused.world(ListingState.PAUSED);
+        world(ListingState.PUBLISHED);
+        units.availability(new UnitAvailabilityFacts(UNIT, "P101", "OCCUPIED", false));
+
+        assertThrows(ListingNotFoundException.class, () -> paused.service(new ShownPhotosAssembler(copies,
+                ShownPhotosAssemblerTest.ON)).publicListing(CODE.value()));
+        assertThrows(ListingNotFoundException.class, () -> service(new ShownPhotosAssembler(copies,
+                ShownPhotosAssemblerTest.ON)).publicListing(CODE.value()));
+
+        assertEquals(List.of(), copies.calls().stream().filter("findPublicPhotos"::equals).toList());
+    }
+
+    /** Photo 2 of the bedroom and photo 3 of the outside, the cover, both with a live public copy. */
+    private static InMemoryListingPhotoCopyRepository livePhotos() {
+        InMemoryListingPhotoRepository photos = new InMemoryListingPhotoRepository();
+        InMemoryListingPhotoCopyRepository copies = new InMemoryListingPhotoCopyRepository(photos);
+        ReadyPhotos ready = new ReadyPhotos(LISTING, photos, copies);
+        ready.in(1, 2, SpaceLabel.BEDROOM, false);
+        ready.in(1, 3, SpaceLabel.EXTERIOR, true);
+        ready.live(1, 2, 3);
+        return copies;
+    }
+
+    /** {@link #service()} with the photos of the assembler given. */
+    private ListingPublicQueryService service(ShownPhotosAssembler shownPhotos) {
+        return new ListingPublicQueryService(listings, new DisplayConditionsAssembler(rights, units, listings), wards,
+                new VisitDateAssembler(new StubVisitDatePort()), shownPhotos);
+    }
+
+    /** E05 allows with the snapshot's terms, the two photo items as given. */
+    private static AdvertisingReviewFacts review(boolean interior, boolean exterior) {
+        return new AdvertisingReviewFacts(UNIT, AGREEMENT, false, true, List.of(), null, interior, exterior,
+                DisplayConditionsAssemblerTest.snapshotTerms(), null, null);
     }
 
     /**

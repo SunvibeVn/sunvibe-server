@@ -20,10 +20,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -1064,6 +1066,93 @@ class SeedE2eOwnerLeadsPostgresTest {
 			jdbc.update("DELETE FROM brokerage_agreement_versions WHERE agreement_id = ?", agreement);
 			jdbc.update("DELETE FROM brokerage_agreements WHERE id = ?", agreement);
 		}
+	}
+
+	/**
+	 * listing-publish E06-S14 spec 5.2, 5.11: a listing whose photo has a public copy goes with its copies, its image rows
+	 * and its failed photos. The key from a copy to its photo has no cascade, so the seed deletes the copies itself, the
+	 * image rows before them; a copy of a listing outside the fixture is kept.
+	 */
+	@Test
+	void reseed_afterAPublicCopy_clearsItsRows() throws Exception {
+		String agreement = "01JE2EC0PYAGREEMENT0000015";
+		String version = "01JE2EC0PYAGRVERS100000015";
+		String listing = "01JE2EC0PY1ST1NG0000000015";
+		String foreignListing = "01JE2E0THERC0PY1ST1NG00001";
+		try {
+			seedAccounts();
+			assertEquals(0, runLeads("local").getExitCode());
+			String l15 = LEAD_IDS.get(14);
+			Timestamp now = Timestamp.from(Instant.now());
+			// The agreement and version of reseed_afterAListing_clearsItsRows
+			jdbc.update("INSERT INTO brokerage_agreements (id, unit_id, unit_code, property_id, transaction_type,"
+					+ " owner_user_id, basis_lead_id, status, created_by_user_id, created_at, updated_at, version) VALUES (?, ?,"
+					+ " 'SV-HOU-999915', 'e2e00000-0000-0000-0000-000000000015', 'LONG_TERM_RENT', ?, ?, 'DRAFTING', ?, ?, ?, 0)",
+					agreement, "01JE2EAGRUNIT0000000000115", CUSTOMER_ID, l15, SALE_ID, now, now);
+			jdbc.update("INSERT INTO brokerage_agreement_versions (id, agreement_id, version_no, status, start_date, end_date,"
+					+ " basis_lead_id, basis_intake_id, created_by_user_id, created_at, updated_at) VALUES (?, ?, 1, 'DRAFT',"
+					+ " DATE '2027-01-01', DATE '2027-12-31', ?, '01JE2EINTAKE00000000000015', ?, ?, ?)", version, agreement,
+					l15, SALE_ID, now, now);
+			// Each listing: a publication with one image row, its copy, and a second photo that failed
+			for (String[] row : List.of(new String[] {listing, agreement, "TD-E2EC-PYAA", "a"},
+					new String[] {foreignListing, "01JE2E0THERAGREEMENT000003", "TD-E2EC-PYBB", "b"})) {
+				jdbc.update("INSERT INTO listings (id, code, unit_id, transaction_type, agreement_id, state, created_by,"
+						+ " created_at, updated_at) VALUES (?, ?, '01JE2EAGRUNIT0000000000115', 'LONG_TERM_RENT', ?,"
+						+ " 'PUBLISHED', ?, ?, ?)", row[0], row[2], row[1], SALE_ID, now, now);
+				for (String photo : List.of("1", "2")) {
+					jdbc.update("INSERT INTO listing_photos (id, listing_id, uploaded_by, upload_key, photographer_id,"
+							+ " captured_on, space_label, taken_at_unit, unit_unoccupied, taken_while_permitted, size_bytes,"
+							+ " content_sha256, status, created_at, upload_deadline, received_at, quarantine_key, finished_at)"
+							+ " VALUES (?, ?, ?, ?, ?, DATE '2026-12-21', 'BEDROOM', true, true, true, 1, ?, 'READY', ?, ?, ?,"
+							+ " ?, ?)", copyPhoto(row[3], photo), row[0], SALE_ID, copyPhoto(row[3], photo), SALE_ID,
+							"a".repeat(64), now, now, now, copyPhoto(row[3], photo), now);
+				}
+				jdbc.update("INSERT INTO listing_photo_copies (image_id, photo_id, listing_id, state, attempt_no, due_at,"
+						+ " lease_token, lease_until, live_at, created_at) VALUES (?, ?, ?, 'LIVE', 1, ?, ?, ?, ?, ?)",
+						row[3].repeat(32), copyPhoto(row[3], "1"), row[0], now, row[0], now, now, now);
+				jdbc.update("INSERT INTO listing_photo_copy_failures (photo_id, listing_id, code, attempts, failed_at)"
+						+ " VALUES (?, ?, 'SOURCE_MISSING', 1, ?)", copyPhoto(row[3], "2"), row[0], now);
+				jdbc.update("INSERT INTO listing_publications (listing_id, code, transaction_type, property_type, bedrooms,"
+						+ " bathrooms, area_sqm, monthly_rent, deposit_basis, deposit_months, minimum_term_months,"
+						+ " payment_period_months, title, description, feature_air_conditioner, feature_water_heater,"
+						+ " feature_fridge, feature_balcony, feature_elevator, feature_motorbike_parking, feature_car_parking,"
+						+ " feature_internet, feature_no_shared_landlord, went_live_at, unit_id, agreement_id, terms_digest,"
+						+ " row_version) SELECT id, code, 'LONG_TERM_RENT', 'HOUSE', 1, 1, 20.0, 8000000, 'MONTHS', 2, 6, 1,"
+						+ " 'Phòng trọ', 'Phòng rộng.', false, false, false, false, false, false, false, false, false, ?,"
+						+ " unit_id, agreement_id, ?, 0 FROM listings WHERE id = ?", now, "0".repeat(64), row[0]);
+				jdbc.update("INSERT INTO listing_publication_photos (listing_id, image_id, position, is_cover, captured_on,"
+						+ " preview_width, preview_height, thumbnail_width, thumbnail_height) VALUES (?, ?, 1, true,"
+						+ " DATE '2026-12-21', 1600, 1200, 400, 300)", row[0], row[3].repeat(32));
+			}
+
+			ExecResult again = runLeads("local");
+
+			assertEquals(0, again.getExitCode(), "re-run after a public copy failed: " + again.getStderr());
+			assertEquals(SEEDED, printedCounts(again));
+			assertEquals(List.of(0, 0, 0, 0, 0), copyRowsOf(listing));
+			assertEquals(0, count("SELECT count(*) FROM listings WHERE id = '" + listing + "'"));
+			assertEquals(List.of(1, 1, 1, 1, 2), copyRowsOf(foreignListing));
+		} finally {
+			for (String id : List.of(listing, foreignListing)) {
+				jdbc.update("DELETE FROM listing_publication_photos WHERE listing_id = ?", id);
+				jdbc.update("DELETE FROM listing_photo_copies WHERE listing_id = ?", id);
+				jdbc.update("DELETE FROM listings WHERE id = ?", id);
+			}
+			jdbc.update("DELETE FROM brokerage_agreement_events WHERE agreement_id = ?", agreement);
+			jdbc.update("DELETE FROM brokerage_agreement_versions WHERE agreement_id = ?", agreement);
+			jdbc.update("DELETE FROM brokerage_agreements WHERE id = ?", agreement);
+		}
+	}
+
+	private static String copyPhoto(String listingLetter, String number) {
+		return "01JE2EC0PYPH0T0000000000" + listingLetter.toUpperCase(Locale.ROOT) + number;
+	}
+
+	/** Image rows, copies, publications, failed photos and photos of a listing. */
+	private List<Integer> copyRowsOf(String listing) {
+		return Stream.of("listing_publication_photos", "listing_photo_copies", "listing_publications",
+				"listing_photo_copy_failures", "listing_photos")
+				.map(table -> count("SELECT count(*) FROM " + table + " WHERE listing_id = '" + listing + "'")).toList();
 	}
 
 	/**

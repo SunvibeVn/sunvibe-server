@@ -13,6 +13,7 @@ import vn.sunvibe.outbox.OutboxRetryPolicy;
 import vn.sunvibe.outbox.OutboxSubscriptions;
 import vn.sunvibe.shared.outbox.ListingChangedEvent;
 import vn.sunvibe.shared.outbox.ListingPagesRefreshEvent;
+import vn.sunvibe.shared.outbox.ListingPhotoRemovalEvent;
 import vn.sunvibe.shared.outbox.UnitAdvertisingChangedEvent;
 
 /**
@@ -37,6 +38,11 @@ class AgreementStopTestSubscription {
 	 * reason. It gets the operator's event only, which nothing here appends, so no count of rows changes.
 	 */
 	static final String LISTING_PAGE = "listing-page";
+	/**
+	 * The two consumers of the public photo copies (listing-publish E06-S14 spec 5.7), beans of every context for the same
+	 * reason. Both get the removal event alone, never the listing's, so no count of a listing event's rows changes.
+	 */
+	static final List<String> LISTING_PHOTOS = List.of("listing-photo-copies", "listing-photo-removal");
 
 	@Bean
 	@Primary
@@ -45,6 +51,8 @@ class AgreementStopTestSubscription {
 				Set.of(UnitAdvertisingChangedEvent.UNIT_ID), List.of(CONSUMER, LISTING_UNIT_ADVERTISING)),
 				ListingChangedEvent.TYPE, new OutboxSubscriptions.Subscription(
 						Set.of(ListingChangedEvent.LISTING_ID), List.of(LISTING_CONSUMER)),
+				ListingPhotoRemovalEvent.TYPE, new OutboxSubscriptions.Subscription(
+						Set.of(ListingPhotoRemovalEvent.LISTING_ID), LISTING_PHOTOS),
 				ListingPagesRefreshEvent.TYPE, new OutboxSubscriptions.Subscription(Set.of(), List.of(LISTING_PAGE))));
 	}
 

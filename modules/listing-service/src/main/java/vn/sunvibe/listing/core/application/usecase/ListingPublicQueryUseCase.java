@@ -7,8 +7,9 @@ import vn.sunvibe.listing.core.application.query.ListingPublicView;
 /**
  * Use Case - the anonymous answer about one listing (listing-publish E06-S7 spec E06S7-D5; US-5 AC-5, US-7 AC-7;
  * ADR-012 decisions 1, 2, 4): the public data of its live revision, its URL words and the catalog's names of its
- * province and ward (listing-detail E07-S1 spec E07S1-D2), and the date of its latest valid confirmation, only while
- * every display condition holds at this read. The caller is anonymous: no viewer, no scope.
+ * province and ward (listing-detail E07-S1 spec E07S1-D2), the date of its latest valid confirmation and the photos shown
+ * now (listing-publish E06-S14 spec 5.6), only while every display condition holds at this read. The caller is anonymous:
+ * no viewer, no scope.
  */
 public interface ListingPublicQueryUseCase {
 

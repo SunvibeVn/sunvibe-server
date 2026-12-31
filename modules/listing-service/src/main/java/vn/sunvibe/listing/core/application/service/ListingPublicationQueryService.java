@@ -23,9 +23,12 @@ import vn.sunvibe.listing.core.domain.model.listing.TermsSource;
 import vn.sunvibe.listing.core.domain.model.listing.UnitSnapshot;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoArrangement;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoDifference;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoDisplayScope;
+import vn.sunvibe.listing.core.domain.model.photo.ShownPhoto;
 import vn.sunvibe.listing.core.domain.policy.listing.FreshnessPolicy;
 import vn.sunvibe.listing.core.domain.policy.listing.ListingAccessPolicy;
 import vn.sunvibe.listing.core.domain.policy.listing.ListingDisplayPolicy;
+import vn.sunvibe.listing.core.domain.policy.photo.PhotoDisplayPolicy;
 import vn.sunvibe.listing.core.domain.policy.photo.RevisionPhotoPolicy;
 import vn.sunvibe.listing.core.domain.repository.ListingDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.ListingPhotoDomainRepository;
@@ -161,8 +164,8 @@ public class ListingPublicationQueryService implements ListingPublicationQueryUs
     /**
      * listing-publish E06-S7 spec E06S7-D9, US-2 AC-3: the scope of the revision read (listing BR-5: a SALE only while
      * the current assignee), then the asked revision with its fees, the listing row's code and the freshness summary's
-     * date; any revision of the listing, as it would be published. Data only: no E05 condition, no property value, no
-     * display rule.
+     * date; any revision of the listing, as it would be published. No property value, and of the display rules only that
+     * of the photos: it shows those E05 lets the public see now (listing-publish E06-S14 spec 4.1).
      */
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -183,6 +186,7 @@ public class ListingPublicationQueryService implements ListingPublicationQueryUs
         UnitSnapshot unit = revision.unitSnapshotOrNull();
         RevisionContent content = revision.content();
         Instant wentLiveAt = revision.wentLiveAtOrNull();
+        List<ShownPhoto> shown = photosToShow(row, revision.revisionNo(), now);
         return new ListingPublicPreviewView(revision.revisionNo(), revision.status(), row.code().value(),
                 row.transactionType().code(), unit == null ? null : unit.assetTypeOrNull(),
                 unit == null ? null : unit.provinceCodeOrNull(), unit == null ? null : unit.provinceNameOrNull(),
@@ -191,7 +195,29 @@ public class ListingPublicationQueryService implements ListingPublicationQueryUs
                 unit == null ? null : unit.areaSqm(), revision.termsOrNull(), content.titleOrNull(),
                 content.descriptionOrNull(), content.features(),
                 wentLiveAt == null ? null : FreshnessPolicy.today(wentLiveAt),
-                listings.findFreshnessSummary(row.listingId()).confirmedOnOrNull());
+                listings.findFreshnessSummary(row.listingId()).confirmedOnOrNull(),
+                shown.stream().map(photo -> new ListingPublicPreviewView.Photo(photo.ref(), photo.cover(),
+                        photo.captionOrNull())).toList(),
+                PhotoDisplayPolicy.takenOnOrNull(shown));
+    }
+
+    /**
+     * The photos the revision would show if it went live now (listing-publish E06-S14 spec 4.1): READY, not removed from
+     * it, not marked, and covered by the permission. Whether photos are published at all, or copied, does not matter. E05
+     * is asked only when a photo is left, at the instant of the read's other question; no answer covers nothing.
+     */
+    private List<ShownPhoto> photosToShow(ListingRow row, int revisionNo, Instant now) {
+        List<ShownPhoto> usable = photos.findReadyPhotos(row.listingId(), revisionNo).stream()
+                .filter(photo -> !photo.marked())
+                .map(photo -> new ShownPhoto(photo.photoId(), photo.label(), photo.cover(), photo.captionOrNull(),
+                        photo.capturedOn()))
+                .toList();
+        if (usable.isEmpty()) {
+            return List.of();
+        }
+        return PhotoDisplayPolicy.shown(usable, rights.review(row.unitId(), row.agreementId(), now)
+                .map(facts -> new PhotoDisplayScope(facts.interiorPhotos(), facts.exteriorPhotos()))
+                .orElse(PhotoDisplayScope.NONE));
     }
 
     /** A malformed id reads nothing; an unknown listing answers the one "not found" (listing BR-5). */

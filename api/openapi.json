@@ -9218,6 +9218,7 @@
     },
     "/api/v1/staff/listings/{listingId}/revisions/{revisionNo}/public-preview" : {
       "get" : {
+        "description" : "A photo outside the agreement's current photo permission, and a photo that may not be used again, is left out. Such a photo of the live revision may still be public.",
         "operationId" : "getListingRevisionPublicPreview",
         "parameters" : [ {
           "in" : "path",
@@ -30075,6 +30076,19 @@
             "format" : "date",
             "description" : "The Vietnam-time date the revision was put live; null unless it went live"
           },
+          "photos" : {
+            "type" : "array",
+            "description" : "The photos the revision would show if it went live now, in the order the public would see them; empty when none",
+            "items" : {
+              "$ref" : "#/components/schemas/ListingPublicPreviewPhoto"
+            },
+            "maxItems" : 20
+          },
+          "photosTakenOn" : {
+            "type" : [ "string", "null" ],
+            "format" : "date",
+            "description" : "The earliest day one of the photos was taken, Vietnam time; null when photos is empty"
+          },
           "propertyType" : {
             "type" : [ "string", "null" ],
             "description" : "Null before the submission and on a legacy property",
@@ -30119,7 +30133,25 @@
             "description" : "The ward name of the revision's unit snapshot; null before its submission"
           }
         },
-        "required" : [ "areaSqm", "bathrooms", "bedrooms", "code", "description", "features", "lastConfirmedOn", "liveOn", "propertyType", "provinceCode", "provinceName", "revisionNo", "revisionStatus", "terms", "title", "transactionType", "wardCode", "wardName" ]
+        "required" : [ "areaSqm", "bathrooms", "bedrooms", "code", "description", "features", "lastConfirmedOn", "liveOn", "photos", "photosTakenOn", "propertyType", "provinceCode", "provinceName", "revisionNo", "revisionStatus", "terms", "title", "transactionType", "wardCode", "wardName" ]
+      },
+      "ListingPublicPreviewPhoto" : {
+        "type" : "object",
+        "properties" : {
+          "caption" : {
+            "type" : [ "string", "null" ],
+            "description" : "Null for none"
+          },
+          "cover" : {
+            "type" : "boolean",
+            "description" : "True for exactly one photo of the list"
+          },
+          "photoId" : {
+            "type" : "string",
+            "description" : "The photo's id; its image is read from .../photos/{photoId}/content/{variant}"
+          }
+        },
+        "required" : [ "caption", "cover", "photoId" ]
       },
       "ListingPublication" : {
         "type" : "object",

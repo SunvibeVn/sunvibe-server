@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 
 import vn.sunvibe.shared.outbox.ListingChangedEvent;
 import vn.sunvibe.shared.outbox.ListingPagesRefreshEvent;
+import vn.sunvibe.shared.outbox.ListingPhotoRemovalEvent;
 import vn.sunvibe.shared.outbox.OutboxEvent;
 import vn.sunvibe.shared.outbox.UnitAdvertisingChangedEvent;
 
@@ -25,7 +26,8 @@ class OutboxSubscriptionsTest {
 		OutboxSubscriptions production = OutboxSubscriptions.production();
 
 		assertThat(production.consumersOf(UnitAdvertisingChangedEvent.TYPE)).containsExactly("listing-unit-advertising");
-		assertThat(production.consumers()).containsExactly("listing-page", "listing-unit-advertising");
+		assertThat(production.consumers()).containsExactly("listing-page", "listing-photo-copies", "listing-photo-removal",
+				"listing-unit-advertising");
 		assertThatCode(() -> production.check(UnitAdvertisingChangedEvent.now(UNIT_ID))).doesNotThrowAnyException();
 
 		assertThatThrownBy(() -> production.check(unitEvent(Map.of("unitId", UNIT_ID, "name", "x"))))
@@ -54,18 +56,39 @@ class OutboxSubscriptionsTest {
 
 	/**
 	 * listing-publish E06-S6 spec E06S6-D9: the listing event is declared with its listing id. listing-detail E07-S4 spec
-	 * E07S4-D1: it goes to the web app's stored pages, to exactly one consumer, so an append of it writes one row.
+	 * E07S4-D1, listing-publish E06-S14 spec 5.7: it goes to the web app's stored pages and to the public copies of the
+	 * photos, so an append of it writes two rows.
 	 */
 	@Test
 	void production_listingChanged_goesToListingPage() {
 		OutboxSubscriptions production = OutboxSubscriptions.production();
 
 		assertThatCode(() -> production.check(ListingChangedEvent.now(UNIT_ID))).doesNotThrowAnyException();
-		assertThat(production.consumersOf(ListingChangedEvent.TYPE)).containsExactly("listing-page");
-		assertThat(production.consumers()).containsExactly("listing-page", "listing-unit-advertising");
+		assertThat(production.consumersOf(ListingChangedEvent.TYPE)).containsExactly("listing-page", "listing-photo-copies");
+		assertThat(production.consumers()).containsExactly("listing-page", "listing-photo-copies", "listing-photo-removal",
+				"listing-unit-advertising");
 		assertThatThrownBy(() -> production.check(new OutboxEvent(ListingChangedEvent.TYPE, 1, "listing", "listing",
 				UNIT_ID, Map.of("unitId", UNIT_ID), null)))
 				.isInstanceOf(IllegalArgumentException.class);
+	}
+
+	/** listing-publish E06-S14 spec 5.7: the removal goes to its own consumer alone and carries the listing id alone. */
+	@Test
+	void production_photoRemoval_goesToItsConsumerWithTheListingId() {
+		OutboxSubscriptions production = OutboxSubscriptions.production();
+		String type = ListingPhotoRemovalEvent.TYPE;
+
+		assertThatCode(() -> production.check(ListingPhotoRemovalEvent.now(UNIT_ID))).doesNotThrowAnyException();
+		assertThat(production.consumersOf(type)).containsExactly("listing-photo-removal");
+		for (OutboxEvent other : List.of(
+				new OutboxEvent(type, 1, "listing", "listing", UNIT_ID, Map.of(), null),
+				new OutboxEvent(type, 1, "listing", "listing", UNIT_ID, Map.of("listingId", UNIT_ID, "unitId", UNIT_ID), null),
+				new OutboxEvent(type, 1, "listing", "unit", UNIT_ID, Map.of("listingId", UNIT_ID), null),
+				new OutboxEvent(type, 1, "listing", "listing", "01HZX3M5Q8R2T4V6W8Y0A2C4E7",
+						Map.of("listingId", UNIT_ID), null))) {
+			assertThatThrownBy(() -> production.check(other)).isInstanceOf(IllegalArgumentException.class)
+					.hasMessageContaining(type).hasMessageNotContaining(UNIT_ID);
+		}
 	}
 
 	/** listing-detail E07-S4 spec E07S4-D10: the operator's event goes to the same consumer and names no listing. */

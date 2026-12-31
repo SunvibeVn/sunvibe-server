@@ -1,15 +1,18 @@
 package vn.sunvibe.listing.core.presentation.dto.response;
 
+import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.LocalDate;
+import java.util.List;
 
 /**
  * A revision's public data as it would be published, for the staff who read the listing (listing-publish E06-S7 spec
  * section 4.2, E06S7-D9; US-2 AC-3): the revision's number and status, the place names of its unit snapshot (the public
  * answer carries the catalog's names under the same field names), then the other fields of {@link ListingPublicResponse}
  * except its URL words and ward kind, absent where the revision holds none yet (listing-detail E07-S1 spec E07S1-D15).
- * Data only: no display condition. Unpublished while not live: its text names no value.
+ * With the photos the revision would show if it went live now (listing-publish E06-S14 spec 4.1). Unpublished while not
+ * live: its text names no value.
  */
 @Schema(name = "ListingPublicPreview")
 public record ListingPublicPreviewResponse(
@@ -60,7 +63,14 @@ public record ListingPublicPreviewResponse(
         LocalDate liveOn,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true,
                 description = "The Vietnam-time date of the listing's latest valid confirmation; null without one")
-        LocalDate lastConfirmedOn) {
+        LocalDate lastConfirmedOn,
+        @ArraySchema(maxItems = 20, arraySchema = @Schema(requiredMode = Schema.RequiredMode.REQUIRED,
+                description = "The photos the revision would show if it went live now, in the order the public would see"
+                        + " them; empty when none"))
+        List<ListingPublicPreviewPhotoResponse> photos,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true,
+                description = "The earliest day one of the photos was taken, Vietnam time; null when photos is empty")
+        LocalDate photosTakenOn) {
 
     @Override
     public String toString() {

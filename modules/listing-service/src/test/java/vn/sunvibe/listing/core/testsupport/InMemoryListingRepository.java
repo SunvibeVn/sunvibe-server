@@ -101,6 +101,12 @@ public class InMemoryListingRepository implements ListingDomainRepository {
         stored.add(listing);
     }
 
+    /** {@link #put} in place of the listing of the same id, as a later command leaves it. */
+    public void replace(Listing listing) {
+        stored.removeIf(former -> former.id().equals(listing.id()));
+        stored.add(listing);
+    }
+
     public void takeCodes(String... codes) {
         takenCodes.addAll(List.of(codes));
     }

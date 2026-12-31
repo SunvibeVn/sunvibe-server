@@ -46,6 +46,7 @@ import vn.sunvibe.outbox.OutboxConsumer;
 import vn.sunvibe.outbox.OutboxRetryPolicy;
 import vn.sunvibe.outbox.OutboxSubscriptions;
 import vn.sunvibe.shared.outbox.ListingPagesRefreshEvent;
+import vn.sunvibe.shared.outbox.ListingPhotoRemovalEvent;
 import vn.sunvibe.shared.outbox.UnitAdvertisingChangedEvent;
 import vn.sunvibe.survey.PassedRevisionFixture.Passed;
 import vn.sunvibe.survey.SurveyApiTestSupport;
@@ -77,9 +78,13 @@ class AgreementActivationOutboxPostgresTest extends IntakeApiTestBase {
 		@Primary
 		OutboxSubscriptions testOutboxSubscriptions() {
 			// listing-publish E06-S7 spec S-5: listing's real consumer is a bean of every context, so it is listed too;
-			// listing-detail E07-S4 spec LE-13: so is the consumer of the stored pages, for an event nothing here appends
+			// listing-detail E07-S4 spec LE-13: so is the consumer of the stored pages, for an event nothing here appends;
+			// listing-publish E06-S14 spec 5.7: and so are the two of the public photo copies, for another such event
 			return OutboxSubscriptions.of(Map.of(UnitAdvertisingChangedEvent.TYPE, new OutboxSubscriptions.Subscription(
 					Set.of(UnitAdvertisingChangedEvent.UNIT_ID), List.of(CONSUMER, "listing-unit-advertising")),
+					ListingPhotoRemovalEvent.TYPE,
+					new OutboxSubscriptions.Subscription(Set.of(ListingPhotoRemovalEvent.LISTING_ID),
+							List.of("listing-photo-copies", "listing-photo-removal")),
 					ListingPagesRefreshEvent.TYPE,
 					new OutboxSubscriptions.Subscription(Set.of(), List.of("listing-page"))));
 		}

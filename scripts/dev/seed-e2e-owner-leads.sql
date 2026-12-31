@@ -250,6 +250,13 @@ CREATE TEMP TABLE seed_agreement_rows ON COMMIT DROP AS
     SELECT agreement_id FROM brokerage_agreement_versions WHERE basis_lead_id IN (SELECT id FROM seed_leads);
 -- The listings of those agreements go first, their history and revisions before them (listing-publish E06-S1 plan
 -- decision E06S1-P12): listing rows name an agreement by id only, so nothing else removes them.
+-- Before all of them the public copies of their photos, and the image rows that name a copy (listing-publish E06-S14 spec
+-- 5.2): the key from a copy to its photo has no cascade, so that no photo can go while its copy may still be public. The
+-- files themselves are the local store's; its sweep removes what has no record.
+DELETE FROM listing_publication_photos WHERE listing_id IN
+    (SELECT id FROM listings WHERE agreement_id IN (SELECT id FROM seed_agreement_rows));
+DELETE FROM listing_photo_copies WHERE listing_id IN
+    (SELECT id FROM listings WHERE agreement_id IN (SELECT id FROM seed_agreement_rows));
 DELETE FROM listing_history WHERE listing_id IN
     (SELECT id FROM listings WHERE agreement_id IN (SELECT id FROM seed_agreement_rows));
 DELETE FROM listing_revisions WHERE listing_id IN
