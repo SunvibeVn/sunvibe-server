@@ -15,6 +15,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 
@@ -44,6 +45,16 @@ public class S3MediaObjectStore implements MediaObjectStore, AutoCloseable {
     public static S3MediaObjectStore create(S3ClientSettings settings) {
         return new S3MediaObjectStore(settings, S3ClientsConfig.getClient(settings),
                 S3ClientsConfig.backgroundClient(settings), S3ClientsConfig.probeClient(settings));
+    }
+
+    /**
+     * A store with one client of {@code settings.getConnections()} connections for everything it does, whose calls end
+     * after {@code callDeadline} in all, for a reader that must be done before its lease ends (listing-publish E06-S14 spec
+     * 5.8). The body of an opened object is read after the call: its reader ends it with {@link StoredObject#abort}.
+     */
+    public static S3MediaObjectStore createWithDeadline(S3ClientSettings settings, Duration callDeadline) {
+        S3Client client = S3ClientsConfig.deadlineClient(settings, callDeadline);
+        return new S3MediaObjectStore(settings, client, client, client);
     }
 
     @Override

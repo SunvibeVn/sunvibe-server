@@ -15,6 +15,7 @@ import vn.sunvibe.listing.core.domain.model.listing.ListingConditions;
 import vn.sunvibe.listing.core.domain.model.listing.ListingState;
 import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
 import vn.sunvibe.listing.core.domain.model.listing.UnitAvailability;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoDisplayScope;
 import vn.sunvibe.listing.core.domain.policy.listing.FreshnessPolicy;
 import vn.sunvibe.listing.core.domain.policy.listing.ListingDisplayPolicy;
 import vn.sunvibe.listing.core.domain.repository.ListingRow;
@@ -526,7 +527,64 @@ class DisplayConditionsAssemblerTest {
         ListingConditions entry = assembler().withoutLockAndSources(ROW, ListingState.PUBLISHED, NOW);
 
         assertEquals(new ListingConditions(LISTING, assembler().fromOneRead(ROW, ListingState.PUBLISHED, NOW),
-                List.of("01REV1", "01REV2")), entry);
+                List.of("01REV1", "01REV2"), null, new PhotoDisplayScope(true, true)), entry);
+    }
+
+    // ==================== listing-publish E06-S14: the photos the agreement lets the public see (spec 5.6) ============
+
+    /** E05's two photo items, each as the review answers it, in the entry of each row; no second question to E05. */
+    @Test
+    void withoutLock_reviewFlags_scopeOfTheAnswer() {
+        List<ListingRow> rows = List.of(
+                row("01LISTING0000000000000000P1", "01UNIT000000000000000000P1", "01AGREEMENT00000000000000P1",
+                        ListingState.PUBLISHED),
+                row("01LISTING0000000000000000P2", "01UNIT000000000000000000P2", "01AGREEMENT00000000000000P2",
+                        ListingState.PUBLISHED),
+                row("01LISTING0000000000000000P3", "01UNIT000000000000000000P3", "01AGREEMENT00000000000000P3",
+                        ListingState.PUBLISHED));
+        photosOf(rows.get(0), true, false);
+        photosOf(rows.get(1), false, true);
+        photosOf(rows.get(2), false, false);
+        Map<String, FreshnessSummary> freshness = freshnessOf(rows, List.of(confirmedToday(), confirmedToday(),
+                confirmedToday()));
+
+        List<ListingConditions> entries = assembler().withoutLock(rows, freshness, NOW);
+
+        assertEquals(List.of(new PhotoDisplayScope(true, false), new PhotoDisplayScope(false, true),
+                PhotoDisplayScope.NONE), entries.stream().map(ListingConditions::photos).toList());
+        assertEquals(1, rights.calls().size(), rights.calls().toString());
+    }
+
+    @Test
+    void withoutLockAndSources_reviewFlags_scopeOfTheAnswer() {
+        holdingWorld();
+        for (PhotoDisplayScope scope : List.of(new PhotoDisplayScope(true, false), new PhotoDisplayScope(false, true),
+                PhotoDisplayScope.NONE)) {
+            photosOf(ROW, scope.interior(), scope.exterior());
+
+            assertEquals(scope, assembler().withoutLockAndSources(ROW, ListingState.PUBLISHED, NOW).photos());
+        }
+    }
+
+    /** Fail closed: an entry without facts and a pair E05 does not answer let nobody see a photo. */
+    @Test
+    void unreadableOrNoAnswer_scopeNone() {
+        List<ListingRow> rows = List.of(
+                row("01LISTING0000000000000000Q1", "01UNIT000000000000000000Q1", "01AGREEMENT00000000000000Q1",
+                        ListingState.PUBLISHED),
+                row("01LISTING0000000000000000Q2", "01UNIT000000000000000000Q2", "01AGREEMENT00000000000000Q2",
+                        ListingState.PUBLISHED));
+        reviewOf(rows.get(0), false, false, List.of("SOMETHING_NEW"), snapshotTerms());
+        Map<String, FreshnessSummary> freshness = freshnessOf(rows, List.of(confirmedToday(), confirmedToday()));
+
+        List<ListingConditions> entries = assembler().withoutLock(rows, freshness, NOW);
+
+        assertAll(
+                () -> assertEquals(List.of(false, true), entries.stream().map(ListingConditions::readable).toList()),
+                () -> assertEquals(List.of(PhotoDisplayScope.NONE, PhotoDisplayScope.NONE),
+                        entries.stream().map(ListingConditions::photos).toList()),
+                () -> assertEquals(PhotoDisplayScope.NONE,
+                        assembler().withoutLockAndSources(ROW, ListingState.PUBLISHED, NOW).photos()));
     }
 
     /**
@@ -617,6 +675,12 @@ class DisplayConditionsAssemblerTest {
                 true, inEffectOrNull, null, null));
     }
 
+    /** E05's review allows, with the two photo items given. */
+    private void photosOf(ListingRow row, boolean interior, boolean exterior) {
+        rights.review(new AdvertisingReviewFacts(row.unitId(), row.agreementId(), false, true, List.of(), null, interior,
+                exterior, snapshotTerms(), null, null));
+    }
+
     /** The summaries by listing, also stored in the repository for the single form, which reads them there. */
     private Map<String, FreshnessSummary> freshnessOf(List<ListingRow> rows, List<FreshnessSummary> summaries) {
         Map<String, FreshnessSummary> byListing = new HashMap<>();
@@ -630,7 +694,8 @@ class DisplayConditionsAssemblerTest {
     /** What the single read form answers for each row with its stored state. */
     private List<ListingConditions> singleForms(List<ListingRow> rows) {
         return rows.stream().map(row -> new ListingConditions(row.listingId(),
-                assembler().fromOneRead(row, row.storedState(), NOW))).toList();
+                assembler().fromOneRead(row, row.storedState(), NOW), List.of(), null,
+                new PhotoDisplayScope(true, true))).toList();
     }
 
     /** DisplayConditions names no fact in its text: each entry's facts as a comparable list. */

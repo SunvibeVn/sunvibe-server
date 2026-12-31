@@ -31,8 +31,11 @@ class ListingPublicReadStatementsPostgresTest extends ListingPublicationApiTestB
 	@Autowired
 	private StatementCounter counter;
 
-	/** listing-publish E06-S7 spec A-2, Task A9: the preview's count measured on its first green run (2026-11-28). */
-	private static final long MEASURED_PREVIEW = 9;
+	/**
+	 * listing-publish E06-S7 spec A-2, Task A9: the preview's count measured on its first green run (2026-11-28), and the
+	 * read of the revision's photos (listing-publish E06-S14 spec 5.6): these listings have none that could be shown.
+	 */
+	private static final long MEASURED_PREVIEW = 10;
 
 	@Autowired
 	private ListingPublicQueryUseCase publicReads;

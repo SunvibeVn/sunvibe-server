@@ -24,8 +24,8 @@ import org.springframework.core.env.Profiles;
  * Refuses to start a deployed instance with a secret that is not its own (auth-email-access hardening spec 4.5, H-7;
  * SV-126, SV-099): every key and the database password must be set, and none may be a value this repository holds for
  * development or tests. No two of them hold the same value, except that the key of the listing reports is the acquisition
- * key unless it is set; a retired ID card key, the service keys, the private key of the page signal and the mail password
- * are compared too where they are set.
+ * key unless it is set; a retired ID card key, the service keys, the private key of the page signal, the mail password and
+ * the secret key and purge token of the public photo store are compared too where they are set.
  * A deployed instance has the profile {@code prod}, or none of {@code dev}, {@code test} and
  * {@code lan}, so a missing or misspelled profile is checked too. {@code prod} never runs together with {@code dev} or
  * {@code test}, whose files hold those values.
@@ -51,7 +51,9 @@ public class DeployConfigGuard implements ApplicationListener<ApplicationEnviron
 			"spring.mail.password", "MAIL_PASSWORD",
 			"app.security.rate-limit.service-keys.current", "LISTING_READ_SERVICE_KEY",
 			"app.security.rate-limit.service-keys.next", "LISTING_READ_SERVICE_KEY_NEXT",
-			"app.listing.page-signal.private-key", "LISTING_PAGE_SIGNAL_PRIVATE_KEY");
+			"app.listing.page-signal.private-key", "LISTING_PAGE_SIGNAL_PRIVATE_KEY",
+			"app.listing.public-media.s3.secret-access-key", "LISTING_PUBLIC_MEDIA_S3_SECRET_ACCESS_KEY",
+			"app.listing.public-media.cloudflare.purge-token", "LISTING_PUBLIC_MEDIA_PURGE_TOKEN");
 
 	private static final String NOT_SET = " is not set, or holds a placeholder";
 

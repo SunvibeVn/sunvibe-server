@@ -23,6 +23,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 /**
@@ -47,6 +48,7 @@ public class InMemoryListingPhotoRepository implements ListingPhotoDomainReposit
     private final List<String> markCalls = new ArrayList<>();
     private final Map<String, Set<String>> notAccepted = new LinkedHashMap<>();
     private final List<String> heldReads = new ArrayList<>();
+    private final List<String> readyReads = new ArrayList<>();
     private final List<String> calls;
 
     public InMemoryListingPhotoRepository() {
@@ -106,6 +108,11 @@ public class InMemoryListingPhotoRepository implements ListingPhotoDomainReposit
     /** The photos asked for as held by a listing, in order; a list of its own, as {@link #arrangements()}. */
     public List<String> heldReads() {
         return List.copyOf(heldReads);
+    }
+
+    /** The revisions whose READY photos were read, as "listing number"; a list of its own, as {@link #arrangements()}. */
+    public List<String> readyReads() {
+        return List.copyOf(readyReads);
     }
 
     /** The unit of a listing; one never named here is for {@link PhotoFixtures#UNIT}. */
@@ -401,6 +408,22 @@ public class InMemoryListingPhotoRepository implements ListingPhotoDomainReposit
                 .flatMap(photoId -> variantsOf(photoId).stream()
                         .map(variant -> new StoredVariant(photoId, variant.attempt(), variant.kind())))
                 .collect(Collectors.toSet());
+    }
+
+    /** The places are counted as the SQL counts them: among the READY photos not removed, marked ones too. */
+    @Override
+    public List<ReadyPhoto> findReadyPhotos(String listingId, int revisionNo) {
+        readyReads.add(listingId + " " + revisionNo);
+        List<RevisionPhotoEntry> ready = entries.stream()
+                .filter(entry -> isOf(entry, listingId, revisionNo) && !entry.removed())
+                .filter(entry -> photos.get(entry.photoId()).status() == PhotoStatus.READY)
+                .sorted(READ_ORDER).toList();
+        return IntStream.range(0, ready.size()).mapToObj(index -> {
+            RevisionPhotoEntry entry = ready.get(index);
+            ListingPhoto photo = photos.get(entry.photoId());
+            return new ReadyPhoto(photo.id(), index + 1, entry.cover(), photo.spaceLabel(), photo.captionOrNull(),
+                    photo.capturedOn(), marks.containsKey(photo.id()));
+        }).toList();
     }
 
     private boolean finish(String photoId, Consumer<ListingPhoto> outcome) {

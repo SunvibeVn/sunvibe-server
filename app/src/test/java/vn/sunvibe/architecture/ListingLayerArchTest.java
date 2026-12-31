@@ -7,7 +7,9 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertAll;
 
+import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeAll;
@@ -15,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 
 import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaMethodCall;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
@@ -35,6 +38,7 @@ class ListingLayerArchTest {
 	private static final String APPLICATION = ROOT + ".application..";
 	private static final String INFRASTRUCTURE = ROOT + ".infrastructure..";
 	private static final String PRESENTATION = ROOT + ".presentation..";
+	private static final String MEDIA_PORTS = ROOT + ".application.shared.external.media.";
 
 	private static JavaClasses classes;
 
@@ -83,13 +87,15 @@ class ListingLayerArchTest {
 
 	/**
 	 * SV-356 item 1 (listing-publish E06-S11 spec 5.10): the library's scanner and store for dev, test and lan are chosen
-	 * by listing's configuration only, never named by a rule, a service or a controller.
+	 * by listing's configuration only, never named by a rule, a service or a controller. The public store of these
+	 * profiles is another one (listing-publish E06-S14 spec 5.8).
 	 */
 	@Test
 	void mainLayers_useNoDevOnlyMediaClient() {
 		noClasses().that().resideInAnyPackage(DOMAIN, APPLICATION, PRESENTATION)
 				.should().dependOnClassesThat(name("vn.sunvibe.media.scan.StubMalwareScanner")
-						.or(name("vn.sunvibe.media.store.LocalMediaObjectStore")))
+						.or(name("vn.sunvibe.media.store.LocalMediaObjectStore"))
+						.or(name("vn.sunvibe.media.store.LocalPublicMediaObjectStore")))
 				.check(classes);
 	}
 
@@ -221,6 +227,71 @@ class ListingLayerArchTest {
 	}
 
 	/**
+	 * ADR-013 amendment, point 6 (listing-publish E06-S14 spec 5.8): each view of the public photo store is held by the
+	 * classes whose work it is, and only the worker of the copies holds one beside the private files.
+	 */
+	@Test
+	void publicPhotoPorts_heldOnlyByTheirClasses() {
+		JavaClasses all = mainClassesOfTheApp();
+		String copies = ROOT + ".application.service.ListingPhotoCopyService";
+		String configuration = ROOT + ".infrastructure.config.ListingPublicPhotoConfig";
+		String publicStore = ROOT + ".infrastructure.media.PublicPhotoStoreAdapter";
+
+		assertAll(
+				() -> usedOnlyBy(all, MEDIA_PORTS + "PublicPhotoPutPort", copies, publicStore, configuration),
+				() -> usedOnlyBy(all, MEDIA_PORTS + "PublicPhotoDeletePort", copies,
+						ROOT + ".application.service.ListingPhotoRemovalService", publicStore, configuration),
+				() -> usedOnlyBy(all, MEDIA_PORTS + "PublicPhotoSweepPort",
+						ROOT + ".application.service.ListingPublicPhotoSweepService", publicStore, configuration),
+				() -> usedOnlyBy(all, MEDIA_PORTS + "PhotoVariantReadPort", copies,
+						ROOT + ".infrastructure.media.PhotoVariantReadAdapter", configuration));
+	}
+
+	/** ADR-013 amendment, point 6: upload, processing and serving code cannot be given a view of the public store. */
+	@Test
+	void uploadProcessingServing_reachNoPublicPort() {
+		JavaClasses all = mainClassesOfTheApp();
+		List<String> services = Stream.of("ListingPhotoCommandService", "ListingPhotoContentService",
+				"ListingPhotoProcessingService", "ListingPhotoReadService", "ListingPhotoQueryService",
+				"ListingPhotoSweepService").map(service -> ROOT + ".application.service." + service).toList();
+
+		assertAll(
+				() -> assertThat(services).allMatch(all::contain),
+				() -> noClasses().that(DescribedPredicate.describe("the private photo services",
+						(JavaClass type) -> services.contains(type.getName())))
+						.should().dependOnClassesThat(name(MEDIA_PORTS + "PublicPhotoPutPort")
+								.or(name(MEDIA_PORTS + "PublicPhotoDeletePort"))
+								.or(name(MEDIA_PORTS + "PublicPhotoSweepPort"))
+								.or(name("vn.sunvibe.media.store.PublicMediaObjectStore")))
+						.check(all));
+	}
+
+	/**
+	 * listing-publish E06-S14 spec 5.1: the copies, their due work, the signal and the sweep have no user, so each use case is
+	 * used only by what triggers it and by its service; no controller makes a photo public or takes one away.
+	 */
+	@Test
+	void photoCopyUseCases_dependedOnOnlyByTheirCallers() {
+		JavaClasses all = mainClassesOfTheApp();
+		String useCases = ROOT + ".application.usecase.";
+
+		assertAll(
+				() -> usedOnlyBy(all, useCases + "ListingPhotoCopyUseCase",
+						ROOT + ".infrastructure.scheduling.ListingPhotoCopyJob",
+						ROOT + ".infrastructure.scheduling.ListingPhotoCopyRemovalJob",
+						ROOT + ".application.service.ListingPhotoCopyService"),
+				() -> usedOnlyBy(all, useCases + "ListingPhotoCopySignalUseCase",
+						"vn.sunvibe.integration.ListingPhotoCopyAdapter",
+						ROOT + ".application.service.ListingPhotoCopySignalService"),
+				() -> usedOnlyBy(all, useCases + "ListingPhotoRemovalUseCase",
+						"vn.sunvibe.integration.ListingPhotoRemovalAdapter",
+						ROOT + ".application.service.ListingPhotoRemovalService"),
+				() -> usedOnlyBy(all, useCases + "ListingPublicPhotoSweepUseCase",
+						ROOT + ".infrastructure.scheduling.ListingPublicPhotoSweepJob",
+						ROOT + ".application.service.ListingPublicPhotoSweepService"));
+	}
+
+	/**
 	 * listing-publish E06-S13 spec 5.6: the read of a photo's image holds a place, a stream and a deadline, so only the
 	 * endpoint that ends them opens one.
 	 */
@@ -315,6 +386,23 @@ class ListingLayerArchTest {
 						(JavaMethodCall call) -> call.getTargetOwner().getFullName().equals(repository)
 								&& call.getName().equals("markPublicChanged")))
 				.check(mainClassesOfTheApp());
+	}
+
+	/** The type exists, and beside itself only those classes use it; one that does not exist yet may. */
+	private static void usedOnlyBy(JavaClasses all, String type, String... users) {
+		assertThat(all.contain(type)).isTrue();
+		Set<String> allowed = Stream.concat(Stream.of(type), Stream.of(users)).collect(Collectors.toSet());
+		noClasses().that(DescribedPredicate.describe("are none of " + allowed,
+				(JavaClass user) -> !allowed.contains(outermost(user))))
+				.should().dependOnClassesThat(DescribedPredicate.describe("are " + type,
+						(JavaClass used) -> outermost(used).equals(type)))
+				.check(all);
+	}
+
+	/** A nested class belongs to the one it stands in. */
+	private static String outermost(JavaClass type) {
+		int nested = type.getName().indexOf('$');
+		return nested < 0 ? type.getName() : type.getName().substring(0, nested);
 	}
 
 	private static JavaClasses mainClassesOfTheApp() {

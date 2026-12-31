@@ -63,13 +63,16 @@ public class ListingPublicQueryService implements ListingPublicQueryUseCase {
     private final DisplayConditionsAssembler assembler;
     private final WardCatalogPort wards;
     private final VisitDateAssembler visitDates;
+    private final ShownPhotosAssembler shownPhotos;
 
     public ListingPublicQueryService(ListingDomainRepository listings, DisplayConditionsAssembler assembler,
-                                     WardCatalogPort wards, VisitDateAssembler visitDates) {
+                                     WardCatalogPort wards, VisitDateAssembler visitDates,
+                                     ShownPhotosAssembler shownPhotos) {
         this.listings = listings;
         this.assembler = assembler;
         this.wards = wards;
         this.visitDates = visitDates;
+        this.shownPhotos = shownPhotos;
     }
 
     /**
@@ -78,7 +81,8 @@ public class ListingPublicQueryService implements ListingPublicQueryUseCase {
      * (3) E06-S6's display facts read without a lock and the rule of a shown revision over the row's terms, no reason.
      * The confirmation date is the freshness summary's, present because condition (e) held. Only then the KT-1 date of
      * the unit's usable sources, read once through {@link VisitDateAssembler} (listing-detail E07-S3 spec E07S3-D8, D9;
-     * null when none holds, and a failure fails the read). Then (4) for a ward code,
+     * null when none holds, and a failure fails the read), and the photos shown under the permission of the same answer of
+     * E05 (listing-publish E06-S14 spec 5.6). Then (4) for a ward code,
      * the catalog's ward and province names and ward kind through {@code WardCatalogPort} (listing-detail E07-S1 spec
      * E07S1-D2): a ward it does not hold, or holds in another province, fails closed; the URL words are built from the
      * type, the bedrooms and that ward (E07S1-D3).
@@ -103,6 +107,7 @@ public class ListingPublicQueryService implements ListingPublicQueryUseCase {
         }
         // listing-detail E07-S3 spec E07S3-D8: survey is read once, only for a shown listing; a failure fails the read
         LocalDate surveyVisitedOnOrNull = visitDates.visitedOnOrNull(entry);
+        ShownPhotosAssembler.Shown photos = shownPhotos.shownPhotos(row.listingId(), entry.photos());
         WardFacts ward = wardOf(publication.provinceCodeOrNull(), publication.wardCodeOrNull(), wards,
                 new HashMap<>());
         String provinceNameOrNull = ward == null ? null : ward.provinceName();
@@ -115,7 +120,8 @@ public class ListingPublicQueryService implements ListingPublicQueryUseCase {
                 words.value(), provinceNameOrNull, wardNameOrNull, wardTypeOrNull,
                 publication.bedrooms(), publication.bathrooms(), publication.areaSqm(), publication.terms(),
                 publication.title(), publication.description(), publication.features(),
-                FreshnessPolicy.today(publication.wentLiveAt()), lastConfirmedOn, surveyVisitedOnOrNull);
+                FreshnessPolicy.today(publication.wentLiveAt()), lastConfirmedOn, surveyVisitedOnOrNull, photos.photos(),
+                photos.takenOnOrNull());
     }
 
     /**

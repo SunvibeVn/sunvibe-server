@@ -130,7 +130,8 @@ class ListingPageRefreshScriptPostgresTest extends OutboxPostgresTestBase {
 
 		jdbc.update("DELETE FROM outbox_events");
 		inTransaction(status -> adapter(OutboxSubscriptions.production()).append(event));
-		Map<String, Object> appended = jdbc.queryForMap("SELECT * FROM outbox_events");
+		// the application writes a row for each consumer of the event, the script the one of the web app's pages
+		Map<String, Object> appended = jdbc.queryForMap("SELECT * FROM outbox_events WHERE consumer = ?", CONSUMER);
 		OWN_TO_A_ROW.forEach(column -> {
 			assertThat(written.remove(column)).as(column).isNotNull();
 			appended.remove(column);

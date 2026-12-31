@@ -46,8 +46,9 @@ class ListingPublicOpenApiTest {
 	private static final String PREVIEW_PATH =
 			"/api/v1/staff/listings/{listingId}/revisions/{revisionNo}/public-preview";
 	private static final List<String> PREVIEW_PROPERTIES = List.of("areaSqm", "bathrooms", "bedrooms", "code",
-			"description", "features", "lastConfirmedOn", "liveOn", "propertyType", "provinceCode", "provinceName",
-			"revisionNo", "revisionStatus", "terms", "title", "transactionType", "wardCode", "wardName");
+			"description", "features", "lastConfirmedOn", "liveOn", "photos", "photosTakenOn", "propertyType",
+			"provinceCode", "provinceName", "revisionNo", "revisionStatus", "terms", "title", "transactionType",
+			"wardCode", "wardName");
 
 	@Value("${local.server.port}")
 	private int port;
@@ -201,13 +202,43 @@ class ListingPublicOpenApiTest {
 			}
 		});
 		assertEquals(new TreeSet<>(Set.of("areaSqm", "bathrooms", "bedrooms", "description", "lastConfirmedOn", "liveOn",
-				"propertyType", "provinceCode", "provinceName", "terms", "title", "wardCode", "wardName")), nullable);
+				"photosTakenOn", "propertyType", "provinceCode", "provinceName", "terms", "title", "wardCode",
+				"wardName")), nullable);
 		assertEquals("[\"DRAFT\",\"PENDING_REVIEW\",\"NEEDS_CHANGES\",\"REJECTED\",\"APPROVED\",\"LIVE\",\"REPLACED\","
 				+ "\"CANCELLED\"]", properties.path("revisionStatus").path("enum").toString());
 		assertEquals(List.of("int32", "date", "date"), List.of(properties.path("revisionNo").path("format").asString(),
 				properties.path("liveOn").path("format").asString(),
 				properties.path("lastConfirmedOn").path("format").asString()));
 		assertEquals("[\"LONG_TERM_RENT\"]", properties.path("transactionType").path("enum").toString());
+	}
+
+	/**
+	 * listing-publish E06-S14 spec 4.1: at most 20 photos, each with its id, whether it is the cover and its caption, null
+	 * for none; the earliest day as a date.
+	 */
+	@Test
+	void listingPublicPreview_photos_atMostTwentyOfThreeFields() {
+		JsonNode schemas = contract.path("components").path("schemas");
+		JsonNode preview = schemas.path("ListingPublicPreview").path("properties");
+		JsonNode photo = schemas.path("ListingPublicPreviewPhoto");
+
+		assertEquals(List.of("array", "20", "#/components/schemas/ListingPublicPreviewPhoto", "date"), List.of(
+				preview.path("photos").path("type").asString(), preview.path("photos").path("maxItems").asString(),
+				preview.path("photos").path("items").path("$ref").asString(),
+				preview.path("photosTakenOn").path("format").asString()));
+		assertEquals(List.of("caption", "cover", "photoId"), names(photo.path("properties")).stream().sorted().toList());
+		assertEquals(List.of("caption", "cover", "photoId"), requiredOf(photo));
+		assertEquals(List.of("caption"), names(photo.path("properties")).stream()
+				.filter(name -> isNullable(photo.path("properties").path(name))).toList());
+	}
+
+	/** Spec 4.1: the caller reads which photos are left out, and that one of the live revision may still be public. */
+	@Test
+	void previewDescription_namesThePhotosLeftOut() {
+		String description = contract.path("paths").path(PREVIEW_PATH).path("get").path("description").asString();
+
+		assertEquals("A photo outside the agreement's current photo permission, and a photo that may not be used again, is"
+				+ " left out. Such a photo of the live revision may still be public.", description);
 	}
 
 	private static String firstWord(JsonNode answer) {

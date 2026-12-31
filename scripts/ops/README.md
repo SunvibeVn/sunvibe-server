@@ -1,7 +1,7 @@
 # Operations runbook
 
 Sections A to E are for the operator of the first production start and of each switch after it, in the order they are
-done. Section 7 holds the checks of single deployments, 8 to 14 and 17 the parts A to E link to. Sections 1 to 6 are operations
+done. Section 7 holds the checks of single deployments, 8 to 14, 17 and 18 the parts A to E link to. Sections 1 to 6 are operations
 on survey photos (survey-media spec A-23, A-24, A-29, 9.4): every step of theirs goes through the API or a configuration
 switch; direct SQL on the hold columns is not the procedure (spec A-29).
 
@@ -72,6 +72,7 @@ Each line has to be true, with its evidence in the record:
    | `LISTING_PUBLIC_READ_ENABLED` | `false` | `false` | D |
    | `LISTING_PAGE_SIGNAL_WEB_URL`, `LISTING_PAGE_SIGNAL_KEY_ID`, `LISTING_PAGE_SIGNAL_PRIVATE_KEY` (releases with E07-S4) | empty, all three | empty | 17, before D |
    | `APP_LISTING_MEDIA_UPLOADENABLED`, `APP_LISTING_MEDIA_PROCESSINGENABLED` (releases with E06-S12) | `false` | `false` | E |
+   | `LISTING_PUBLIC_MEDIA_PUBLICATION_ENABLED` (releases with E06-S14) | `false` | `false` | E2 |
    | `AUTH_PHONE_MODE`; `SMS_PROVIDER` | `off`; `none` | `off`; `none` | the owner; no section here |
    | `ACQUISITION_OWNER_INTAKE_ENABLED` | `false` | `false` | the owner, after the legal review of its consent text (acquisition-owner-intake BR-15) and SV-016; no section yet |
    | `BROKERAGE_OWNER_SENDING_ENABLED` | `false` | `false` | the owner, after the legal evidence gap SV-180; no section yet |
@@ -488,8 +489,10 @@ open page's address is gone from the web app within 10 minutes. Run the query ag
 
 **Off**, in this order:
 
-1. `LISTING_PUBLIC_READ_ENABLED=false` and restart: the API answers 404 for every code from then on. A report sent from a
-   stored page is still answered as accepted (202) but not kept.
+1. `LISTING_PUBLIC_READ_ENABLED=false` and, where photo publication is on (E2), also
+   `LISTING_PUBLIC_MEDIA_PUBLICATION_ENABLED=false`, and restart: the API answers 404 for every code from then on. A report
+   sent from a stored page is still answered as accepted (202) but not kept. The public copies of the photos are removed
+   without another step: within about 10 minutes `q listing-photo-copies-status.sql` says 0 for `copies_not_gone`.
 2. The all-pages script of section 17, so the pages the web app stored go too. Not before step 1, or the web app stores them
    again. The page signal does not depend on this switch.
 
@@ -552,6 +555,8 @@ after 50 minutes. When the API stops, it begins no further photo and gives the o
 for the next start and fails once it is 50 minutes old, so wait for 0 before a longer stop too. After a restore of the
 database, keep uploads and processing off and `APP_LISTING_MEDIA_STORE` at `none` until the stored keys were compared
 with the rows (the query of E1): section 4 covers survey photos only, and the stop of E1 is a last net, not that check.
+Where photo publication is on (E2), turn it off before `APP_LISTING_MEDIA_STORE` becomes `none`, or the start is refused:
+the public copies are made of the photos in that store.
 
 **Cannot be undone:** the photos and what people did with them. Before any rollback of the server run the counts of
 section 7, "Listing photos before a rollback below E06-S11", "below E06-S12" and "below E06-S13", for each of these slices
@@ -596,6 +601,119 @@ keys (step 2) after every restore.
 
 On a developer's machine a seed that deletes listings leaves the copies of their photos: empty the folder of the local store
 too.
+
+### E2. Public copies of listing photos on and off; only in releases that hold E06-S14
+
+A photo that a visible listing shows is copied to a public bucket, under a random name that says nothing about the listing.
+The image host in front of that bucket serves it; the API does not. When the photo is no longer shown, both files of the copy
+are deleted, their addresses purged from the image host, and asked until they answer 404. With publication off, the default,
+no photo is shown and every copy is removed. The removals, the hourly sweep and their alerts run whenever a public store is
+configured, whatever the switch says.
+
+**Conditions.** On 2026-12-31 several do not hold, so **this section stops here until they do**. Turning publication on is the
+owner's decision, on staging too:
+
+- The public read is on (section D). Without it, photos would be public that no page shows.
+- The private store of the listing photos is configured (section E). Without it the start is refused.
+- Every instance runs E06-S14 or a later version, and no older one can come back (section 7, "Public photo copies before a
+  rollback below E06-S14"). All instances have the same value of the switch, or they copy and remove in turn.
+- The brief says what this release does with a photo that may not be used again (SV-575).
+- A bucket for these copies alone. It answers only through its own domain: the public development URL (`r2.dev`) is off and it
+  has no CORS rule. The image host keeps an image for 1 hour at most or not at all (ADR-013 decision 5). For staging the
+  hub's `docs/setup/ops/2026-12-27-listing-media-staging-cloudflare-guide.md` has every step.
+- For production also: a photo whose permission was withdrawn or narrowed left the image host of staging in time (SV-355), and
+  a purge by address was seen to drop an image that was asked for with another `Origin` or `X-Forwarded-Host` header as well.
+  Without the second such an image may stay for as long as the image host keeps it.
+- Two tokens, made for this environment. The publish token reads and writes objects of this bucket and nothing else. The purge
+  token purges this one domain and is tied to the network address of the API. Write down **the day each of them expires and the
+  day it is replaced, 14 days earlier**: nothing warns before a token expires.
+
+**Settings.** All of them, for a store in R2:
+
+| Variable | Value |
+|---|---|
+| `LISTING_PUBLIC_MEDIA_STORE` | `s3`; `none` is the default (`local` is for a developer's machine and refused in production) |
+| `LISTING_PUBLIC_MEDIA_S3_ENDPOINT` | the address of the store, `https` |
+| `LISTING_PUBLIC_MEDIA_S3_BUCKET` | the public bucket; the start is refused when it is a private one of listing or survey |
+| `LISTING_PUBLIC_MEDIA_S3_ACCESS_KEY_ID`, `LISTING_PUBLIC_MEDIA_S3_SECRET_ACCESS_KEY` | the publish token. **Secret** |
+| `LISTING_PUBLIC_MEDIA_BASE_URL` | the address of the image host: `https://` and the host, without a `/` at the end |
+| `LISTING_PUBLIC_MEDIA_ZONE_ID` | the zone of that host |
+| `LISTING_PUBLIC_MEDIA_PURGE_TOKEN` | the purge token. **Secret** |
+| `LISTING_PUBLIC_MEDIA_PUBLICATION_ENABLED` | `false` until step 4 below |
+
+A missing one, or one that is private elsewhere, stops the start and is named, never its value.
+
+**On.** `<store>`, `<bucket>` and `<base url>` are the values above.
+
+1. Before: `q listing-photo-copies-status.sql` says 0 for `copies_not_gone` and `failed_photos`.
+2. Put one test object into the bucket with the publish token and look at it (*not run*). Use a profile made for this check
+   and remove it afterwards: it leaves the token in a file. The second command answers 200:
+
+   ```bash
+   aws --profile <publish> --endpoint-url <store> s3api put-object --bucket <bucket> --content-type image/jpeg \
+     --key 00000000000000000000000000000000/400.jpg --body <a small jpg> --if-none-match '*'
+   curl -s -o /dev/null -w '%{http_code}\n' "<base url>/00000000000000000000000000000000/400.jpg"
+   ```
+
+3. Set the store with publication still `false`, and restart. No record explains the test object, so the first sweep, 2 minutes
+   after the start, deletes it, purges its address and asks for it. That shows once, on the real store, that the API's own delete
+   and purge are accepted. The log has `LISTING_PUBLIC_PHOTO_SWEEP deleted=1` and one ERROR line,
+   `LISTING_PUBLIC_PHOTO_SWEEP_UNRECORDED count=1`, which is right this once, and the `curl` of step 2 answers 404. With
+   `LISTING_PUBLIC_PHOTO_SWEEP_FAILED` or `LISTING_PUBLIC_PHOTO_SWEEP_STILL_PUBLIC` instead, stop here: a token, the bucket or
+   the address is wrong, or the store does not take the delete. Remove the object by hand.
+4. `LISTING_PUBLIC_MEDIA_PUBLICATION_ENABLED=true` on every instance, and restart.
+
+**Check.** The listing job finds what is shown now within a minute. Then `copies_live` grows, `copies_copying` falls to 0 and
+`failed_photos` stays 0. For a test listing with photos, take one line of `listing-image-addresses.sql` (section 18):
+`curl -s -D - -o image.jpg "<base url>/<line>"` answers 200 with `Content-Type: image/jpeg` and
+`Cache-Control: public, max-age=31536000, immutable`, and the file holds no metadata (`exiftool`). Pause that listing: the same
+address answers 404 within 10 minutes, normally within seconds. Resume it: the photo comes back at another address.
+
+**Off.** `LISTING_PUBLIC_MEDIA_PUBLICATION_ENABLED=false` on every instance and restart; the store and both tokens stay. No
+photo is shown from then on, and the first sweep, 2 minutes after the start, has every copy removed. **Check:**
+`q listing-photo-copies-status.sql` says 0 for `copies_not_gone` within about 10 minutes, or later with more than 600 listings
+(section 18). Only then may `LISTING_PUBLIC_MEDIA_STORE` become `none`: the API does not start without a public store while a
+copy is not gone, because nothing would remove it.
+
+**Failed photos.** A photo that could not be copied is not shown, and nothing tries again until an operator says so; the other
+photos of its listing are not touched. `q listing-photo-copies-status.sql` counts them by cause, one line `failed_photos_<CODE>`
+each. Mend the cause first:
+
+| Code | What it says |
+|---|---|
+| `SOURCE_MISSING`, `SOURCE_DIFFERS` | the private file is not there, or is not the one its row describes: nothing was made public. Compare the private store with the rows (E1) |
+| `SOURCE_UNAVAILABLE` | the private store did not answer 6 times in about 20 minutes |
+| `PUBLIC_STORE_UNAVAILABLE` | the public store did not take the files 6 times: the publish token, the bucket or the store |
+| `LISTING_BUSY` | another transaction held the listing (section 16) |
+| `PUBLIC_KEY_TAKEN`, `LEASE_ENDED`, `UNEXPECTED` | the log says more, at the lines `LISTING_PHOTO_COPY_ATTEMPT_FAILED` with the photo's id |
+
+Then one photo by its id, or every photo of a cause:
+
+`psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v photo=<photo id> -f scripts/ops/listing-photo-copies-retry.sql`
+`psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v cause=<CODE> -f scripts/ops/listing-photo-copies-retry.sql`
+
+It prints how many photos and listings it was. With an error nothing was written: no photo failed for this, or the row is held at
+the moment, and then run it again. **Check** a few minutes later: `failed_photos` fell by that number and `copies_live` grew. A
+photo that is no longer shown, or that may not be used again, gets no copy and is not counted as failed any more.
+
+**The ERROR lines** and what each asks for. None names an address, a key or a bucket:
+
+| Line | What to do |
+|---|---|
+| `LISTING_PHOTO_COPIES_FAILED code= photos= firstPhotoId=` | these photos are given up: "Failed photos" above |
+| `LISTING_PHOTO_COPY_REMOVAL_FAILED photoId= code=` | a photo that left the website may still answer at its address. It is tried again, every 5 minutes when the copy was public (`OUTBOX_REMOVAL_FAILED` of `listing-photo-removal` beside it) and every minute when it never was. Section 18 at once: with `PURGE_FAILED` or `STILL_PUBLIC` the entry on a purge, with another code the one on a delete |
+| `LISTING_PUBLIC_PHOTO_SWEEP_UNRECORDED count=` | the sweep removed objects that no record explains. One or two after a restart or a slow store are late writes, and many are right after a restore (section 4). When it comes back every hour, somebody else writes to the bucket |
+| `LISTING_PUBLIC_PHOTO_SWEEP_FOREIGN_KEYS count=` | the sweep removed objects under names the API never gives: somebody writes there by hand or with the publish token. Look into the store's own log, and replace the token when nobody can explain it |
+| `LISTING_PUBLIC_PHOTO_SWEEP_STILL_PUBLIC count=` | the object is deleted and its address still answers; no later run comes back to it. Section 18, the entry on a purge, at once |
+| `LISTING_PUBLIC_PHOTO_SWEEP_FAILED code=` | the run broke off, and the next one finds the same again. Twice in a row with `PUBLIC_STORE_UNAVAILABLE`: the publish token, the bucket or the store. With `UNEXPECTED` the WARN line before it names the class of the error |
+| `LISTING_PUBLIC_PHOTO_SWEEP_LISTINGS_BUSY count=` | publication is off, and the copies of so many listings stay until the next run, because another transaction held the listing. Look for it as in section 16 |
+| `LISTING_PUBLIC_PHOTO_SWEEP_OVERDUE` | no sweep came to its end for 2 hours: section 18, "No sweep finished" |
+
+**Replace a token** before the day it expires, or when it may be known to somebody else: make the new one, set it, restart, and
+take the old one away once the next sweep has ended (`LISTING_PUBLIC_PHOTO_SWEEP deleted=`). A sweep that deletes nothing does
+not use the purge token, so check a new one with the test object of "On", steps 2 and 3; publication may stay on for that.
+
+**Cannot be undone:** what visitors, search engines and other sites have saved.
 
 ## 1. Containment order for an incident
 
@@ -703,6 +821,17 @@ restored database:
    the left-overs of the photos the restored database knows; check that no `ORPHAN_OVERDUE` incident stays open. While
    one photo has lost its row they delete nothing and pause intake: section 6.1. Tell the
    holders of the marked photos to upload them again as new photos.
+
+**The public copies of listing photos after a restore** (section E2; releases with E06-S14). The restored database knows nothing
+of the copies made since the backup, and may call a copy live whose files are gone. So every copy is made again:
+
+1. For the first start on the restored database set `LISTING_PUBLIC_MEDIA_PUBLICATION_ENABLED=false` on every instance. The store
+   and both tokens stay configured.
+2. Let it run. The sweep removes every object that this database does not know, which it reports once as
+   `LISTING_PUBLIC_PHOTO_SWEEP_UNRECORDED count=`, and has every copy removed that it does know.
+3. Turn publication on again only when all three hold: `q listing-photo-copies-status.sql` says 0 for `copies_not_gone`; one sweep
+   ended with `LISTING_PUBLIC_PHOTO_SWEEP deleted=0`; and every withdrawal of the photo permission that was recorded after the
+   backup is recorded again (section 7, "The two dates of the photo permission against the records").
 
 ## 5. Index recovery
 
@@ -899,6 +1028,34 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
      With another number keep photo uploads off and find the cause first. The health row starts paused with
      `NOT_STARTED`. While `APP_LISTING_MEDIA_STORE` is `none` (the default) no sweep runs and the row stays so, which is
      right until section E. After that the first clean sweep opens the intake (the health entry below).
+- **The deploy of the public photo copies (`V202612311000` to `V202612311003`; listing-publish E06-S14):** the server first,
+  then the web app, and photo publication stays off (section E2). The files add three empty tables and two columns with a
+  constant default to `listing_public_fingerprints`. They rewrite nothing; each waits at most 5 s for its lock, then it rolls
+  back and a restart retries it. The run times were not measured.
+  1. After the stop, before the start: `LISTING_PUBLIC_MEDIA_STORE` and `LISTING_PUBLIC_MEDIA_PUBLICATION_ENABLED` are not set, or
+     `none` and `false`. The newest migration of the database is below `202612311000`, or Flyway refuses the start:
+     `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT max(version) AS newest FROM flyway_schema_history WHERE success;"`
+  2. After the start: `files` must be 4, `not_validated` 0 and `active_index` 1, and `q listing-photo-copies-status.sql` says 0 in
+     every line and `none` for the oldest:
+     `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT (SELECT count(*) FROM flyway_schema_history WHERE success AND
+     version BETWEEN '202612311000' AND '202612311003') AS files, (SELECT count(*) FROM pg_constraint WHERE NOT
+     convalidated) AS not_validated, (SELECT count(*) FROM pg_index WHERE indexrelid =
+     'uq_listing_photo_copies_active'::regclass AND indisvalid AND indisunique) AS active_index;"`
+     The two new consumers of the outbox, `listing-photo-copies` and `listing-photo-removal`, take their rows at once and do
+     nothing without a public store.
+- **Public photo copies before a rollback below E06-S14** (listing-publish E06-S14 spec 5.11): older code deletes the image rows
+  with their publication, but it knows nothing of the copies. Whatever is public when it starts stays public, and nothing
+  removes it.
+  1. `LISTING_PUBLIC_MEDIA_PUBLICATION_ENABLED=false` on every instance, and restart. The public store and both tokens stay
+     configured, because the removals need them.
+  2. Wait until no copy is left, about 10 minutes. This must answer 0 before the older version starts:
+     `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM listing_photo_copies WHERE state <> 'GONE';"`
+     When it does not fall, read the ERROR lines (section E2).
+  3. No time to wait: section 18, "A delete fails", with the image domain switched off. Nothing deletes a copy while the older
+     version runs, so the domain stays off until the newer one runs again and step 5 of that entry allows it.
+  The tables and the columns stay; they do not disturb the older code. Rows of the two consumers written before the rollback go
+  `DEAD` there (section 11). A rollback further down needs this entry too, beside the older ones: code older than E05-S9b reads
+  no withdrawal either.
 - **A deploy that stops at a `VALIDATE CONSTRAINT` file** (`V202611201102`, `V202611230901` and every other file that
   validates a CHECK; SV-333, SV-337): the start fails with `check constraint "<name>" of relation "<table>" is violated
   by some row` (23514). A lock timeout (55P03) is not this case: start again. The failed file rolled back and is not in
@@ -972,11 +1129,12 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
      a.exterior_photos_withdrawn_on FROM brokerage_agreements a WHERE a.status IN ('DRAFTING', 'AWAITING_CONFIRMATION',
      'ACTIVE', 'SUSPENDED') AND EXISTS (SELECT 1 FROM brokerage_agreement_photo_consent_withdrawals w WHERE
      w.agreement_id = a.id) ORDER BY a.id;"`
-  3. When the list is not empty, two things keep those photos off while the older code runs. Set
-     `APP_LISTING_MEDIA_UPLOADENABLED=false` on every instance, so that no photo is added on the wrong answer. And take no
-     review decision on a listing of a listed unit, because the review page shows its photos as allowed. No public page
-     shows a listing photo before E06-S14; when that slice publishes photos, its own spec extends this entry with what
-     keeps a published photo off.
+  3. When the list is not empty, three things keep those photos off while the older code runs. Set
+     `APP_LISTING_MEDIA_UPLOADENABLED=false` on every instance, so that no photo is added on the wrong answer. Take no
+     review decision on a listing of a listed unit, because the review page shows its photos as allowed. And photo
+     publication is off and no public copy is left before the older code starts: the entry "Public photo copies before a
+     rollback below E06-S14" above, which is due before this rollback with an empty list too, because the older code neither
+     knows a copy nor reads a withdrawal.
   4. The columns, the table and the records stay. A withdrawal that an owner reports meanwhile is written down, and
      recorded after the next deploy with the date the owner said it. Nothing else is needed then: the new code answers the
      items off again.
@@ -995,12 +1153,13 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
   WHERE a.interior_photos_withdrawn_on IS DISTINCT FROM r.interior_in_records
   OR a.exterior_photos_withdrawn_on IS DISTINCT FROM r.exterior_in_records ORDER BY a.id;"`
   It must answer no row. After a restore that says only that the two agree: a withdrawal recorded after the backup is
-  gone from both. Record it again with the date the owner said it, and until then do the two things of step 3 of the
-  entry above for the unit of that withdrawal. The server writes a date and its record in one transaction, so a row
-  here comes from a write outside the server or from an incomplete restore. Change nothing by hand; take the list to
-  the owner. Where the date on the agreement is missing or earlier than the one in the records, the server may answer
-  photos on that the owner withdrew: until it is settled, do the two things of step 3 of the entry above. Where it is
-  later, or has no record, the photos may be off without a record that says why.
+  gone from both. Record it again with the date the owner said it, and until then do the three things of step 3 of the
+  entry above for the unit of that withdrawal; the third, photo publication off, holds for every unit. The server
+  writes a date and its record in one transaction, so a row here comes from a write outside the server or from an
+  incomplete restore. Change nothing by hand; take the list to the owner. Where the date on the agreement is missing or
+  earlier than the one in the records, the server may answer photos on that the owner withdrew: until it is settled, do
+  the three things of step 3 of the entry above. Where it is later, or has no record, the photos may be off without a
+  record that says why.
 - **The photo permission while a version older than E05-S9b runs beside a newer one** (read from the code, not run).
   Section A rules it out: one instance, the old one stopped first. If it happens all the same:
   - The new instance applies the two migrations as it starts. Each waits at most 5 s for its lock on
@@ -1011,12 +1170,14 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
     version, so neither overwrites a change of the other that it has not read.
   - The older instance has no call that records a withdrawal, and it answers a withdrawn item on, as after a rollback:
     to the staff page, to the review of a listing and to the photo upload. In the history of the agreement it shows the
-    withdrawal as `OTHER`. The event of a withdrawal may be delivered by it; nothing is lost by that, because the
-    event holds only the unit, and what listing checks on it does not include the photo permission.
+    withdrawal as `OTHER`. The event of a withdrawal may be delivered by it. It does not know the public copies of the
+    photos, so then only the listing job of the newer instance has them removed.
   - So stop the older instance. No date and no record has to be corrected afterwards; the statement of the entry above
     shows that. Then list the agreements with the statement of step 2 before a rollback, whenever their withdrawals
     were recorded, and look again at the photos that were added, and at the reviews that were decided, for their units
-    while the older instance ran.
+    while the older instance ran. Look at the public copies of the listings of these units too, a few minutes after the
+    older instance stopped: `scripts/ops/listing-image-addresses.sql` (section 18) prints nothing for a listing whose photos
+    are all withdrawn. A line that stays needs section 18.
   - The fee names are another rule of the same slice (brokerage-agreement BR-8, E-16). The older instance still proposes
     the four old English names and lets a version with one be locked and activated. The newer one refuses to activate a
     version that was locked so: a manager refuses it once its paper is recorded, or it lapses. The Sale then opens a new
@@ -1754,15 +1915,20 @@ logs `OUTBOX_DEAD` once per row, and `OUTBOX_DEAD_ROWS dead=<n>` in every status
 Consumers are idempotent and read the current state (ADR-014 decision 6), so a requeued row delivered twice does no harm.
 `OUTBOX_REMOVAL_FAILED` is no dead row: a removal consumer retries every 5 minutes without limit, and the line asks for the
 cause to be fixed while it retries. `listing-page` is such a consumer: it tells the web app to drop the stored pages of a
-listing that changed, so while one of its rows fails, a page of a hidden listing may still be readable.
+listing that changed, so while one of its rows fails, a page of a hidden listing may still be readable. Two more came with
+E06-S14. `listing-photo-removal` deletes the public copies of photos that are no longer shown, so while one of its rows fails, such
+a photo may still answer at its address: section 18 at once. `listing-photo-copies` records what has to be copied or removed, so
+while one of its rows fails, the public copies of that listing stay as they are.
 
-**After a rollback below E07-S4 and the release after it.** The older code does not know `listing-page` and buries its rows
-after 5 minutes. Once the newer code runs again:
+**After a rollback below E07-S4 or below E06-S14, and the release after it.** Code older than E07-S4 does not know `listing-page`
+and buries its rows after 5 minutes. Code older than E06-S14 knows neither `listing-photo-copies` nor `listing-photo-removal`;
+their rows go `DEAD` too, after 24 hours or, below E07-S4, after 5 minutes. Once the newer code runs again:
 
-1. `scripts/ops/outbox-dead-list.sql`: look for `listing-page`. The check query of section D does not count these rows.
-2. Requeue them (step 3 above, `-v consumer=listing-page`), then run the all-pages script of section 17: the older code told
-   the web app of no change it made itself.
-3. List again: no row of `listing-page` is left.
+1. `scripts/ops/outbox-dead-list.sql`: look for `listing-page`, `listing-photo-copies` and `listing-photo-removal`. The check query
+   of section D does not count these rows.
+2. Requeue them, one consumer at a time (step 3 above, `-v consumer=listing-page`, then the two others). Then, after a rollback
+   below E07-S4, run the all-pages script of section 17: the older code told the web app of no change it made itself.
+3. List again: no row of the three is left.
 
 **A page signal that keeps failing** (listing-detail E07-S4 spec E07S4-D16), in this order:
 
@@ -2108,3 +2274,64 @@ every signal fails and alerts until the web app knows the key:
 3. In the web app, move the new pair to `LISTING_PAGE_SIGNAL_KEY_ID` and `LISTING_PAGE_SIGNAL_PUBLIC_KEY` and empty the two
    `_NEXT` variables. Only now the old key is refused; when it may be known to somebody else, do this step at once. With it
    somebody can make the web app build pages again, and nothing more.
+
+## 18. Public copies of listing photos: emergencies
+
+A photo that left the website has to stop answering at its public address, within 10 minutes and in an incident within 60. The
+API does this by itself (section E2); this section is for when it does not, or when nobody may wait. Purging alone does not help
+while the object is still in the bucket: the image host stores it again with the next request. So **the object goes first, the
+purge comes after it, and the check comes last.** The steps at the image host are done in its dashboard, with an operator's own
+account, never with a token of the API (*not run*: read from its documents).
+
+The addresses of a listing are the base URL of the image host (`LISTING_PUBLIC_MEDIA_BASE_URL`), a `/` and each line of:
+
+`psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v code=<TD-XXXX-XXXX> -f scripts/ops/listing-image-addresses.sql`
+
+It names every copy that is not gone, two lines for each. No line means that every address of the listing answered 404. An address
+shows a photo to whoever has it, so it goes into no ticket and no chat.
+
+**An urgent unpublish whose photos may not be seen for another minute:**
+
+1. Before: run the script above and keep its lines, because a copy that is gone is not named any more.
+2. Take the listing down in the workspace (urgent unpublish), then its stored page (section 17).
+3. Run the script again after a few seconds, until it prints nothing. When it still names a copy after a minute, delete these keys
+   in the bucket with an operator's credential.
+4. Purge the addresses of step 1 at the image host.
+5. Check each one: `curl -s -o /dev/null -w '%{http_code}\n' "<address>"` answers 404.
+
+**A purge fails, or an address still answers** (`LISTING_PHOTO_COPY_REMOVAL_FAILED` with `PURGE_FAILED` or `STILL_PUBLIC`,
+`LISTING_PUBLIC_PHOTO_SWEEP_STILL_PUBLIC`):
+
+1. "Purge everything" at the image host, within 60 minutes of the line. All images are then read from the bucket once more, and
+   nothing is lost by it.
+2. Look for the cause: the WARN lines `LISTING_IMAGE_PURGE_FAILED status=<n>` before it. 401 or 403 is the purge token: expired,
+   for another domain, or the network address of the API changed. 0 means that no answer came. Mend it, and restart when a
+   setting changed.
+3. Check: `copies_removing` of `q listing-photo-copies-status.sql` falls to 0 within a few minutes. The objects behind
+   `LISTING_PUBLIC_PHOTO_SWEEP_STILL_PUBLIC` are in no list any more, and no later run asks for them: for that line step 1 is what
+   takes the images away, whatever the cause.
+
+**A delete fails, or the publish token expired** (`LISTING_PHOTO_COPY_REMOVAL_FAILED` with another code,
+`LISTING_PUBLIC_PHOTO_SWEEP_FAILED`):
+
+1. A new publish token when the old one expired or is refused (section E2, "Replace a token"), and restart. The removals go on by
+   themselves; when `copies_removing` falls to 0 within the 10 minutes, this is all.
+2. Otherwise stop the images: delete the keys with an operator's credential, or, for many of them or without such a credential,
+   switch the image domain off at the bucket. Then no image of any listing answers.
+3. After that "purge everything" at the image host. Switching the domain off alone leaves what the image host has stored.
+4. Check: the addresses answer 404; with the domain off, anything but 200.
+5. Switch the domain on again once the objects are gone: the keys are no longer in the bucket, or the delete works again and a
+   sweep ended with `LISTING_PUBLIC_PHOTO_SWEEP deleted=0`. While the domain is off the API gets no 404, so its removals may go on
+   failing with `STILL_PUBLIC`. Within a few minutes after it is on, `copies_removing` is 0.
+
+**Publication was turned off with more than 600 listings that show photos.** One instance removes the copies of about one listing a
+second, so more than 600 need longer than 10 minutes. When the photos may not be seen that long, switch the image domain off and
+do steps 3 to 5 of the entry before this one; the API goes on deleting meanwhile. At the end `copies_not_gone` is 0.
+
+**No sweep finished** (`LISTING_PUBLIC_PHOTO_SWEEP_OVERDUE`: none for 2 hours; the line comes back every hour):
+
+1. Look for `LISTING_PUBLIC_PHOTO_SWEEP_FAILED code=` before it. With `PUBLIC_STORE_UNAVAILABLE` it is the entry on a delete above;
+   with `UNEXPECTED` the WARN line before it names the class of the error.
+2. No such line: the sweep hangs. Restart the instance; the first sweep comes 2 minutes after the start.
+3. Check: a line `LISTING_PUBLIC_PHOTO_SWEEP deleted=` follows. Until then nobody removes what has no record; the removals of photos
+   that leave a listing do not depend on the sweep.
