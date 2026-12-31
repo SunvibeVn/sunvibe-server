@@ -78,6 +78,13 @@ class FlywayPostgresMigrationTest {
 	private static final String OLD_CONFIRMATION_ANSWERS_MIGRATION =
 			"V202612301900__create_inventory_old_confirmation_answers.sql";
 
+	/** Checked apart from the list for the same reason. */
+	private static final List<String> PHOTO_COPY_MIGRATIONS = List.of(
+			"V202612311000__create_listing_photo_copies.sql",
+			"V202612311001__create_listing_photo_copy_failures.sql",
+			"V202612311002__create_listing_publication_photos.sql",
+			"V202612311003__add_photo_scope_to_listing_public_fingerprints.sql");
+
 	@Autowired
 	private JdbcTemplate jdbc;
 
@@ -97,6 +104,7 @@ class FlywayPostgresMigrationTest {
 		AGREEMENT_OWNER_PARTY_MIGRATIONS
 				.forEach(script -> assertTrue(applied.remove(script), "not applied: " + script));
 		assertTrue(applied.remove(OLD_CONFIRMATION_ANSWERS_MIGRATION), "not applied: " + OLD_CONFIRMATION_ANSWERS_MIGRATION);
+		PHOTO_COPY_MIGRATIONS.forEach(script -> assertTrue(applied.remove(script), "not applied: " + script));
 
 		assertEquals(
 				List.of("V202610150220__create_permission_tables.sql", "V202610150221__create_property_tables.sql",

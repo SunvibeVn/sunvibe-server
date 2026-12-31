@@ -82,7 +82,8 @@ class ListingEvaluationMigrationPostgresTest {
 
 	/**
 	 * E06S7c-D11: the columns of each table, with their types, none nullable but the fingerprint's KT-1 date
-	 * {@code visited_on} (listing-detail E07-S3 spec E07S3-D10).
+	 * {@code visited_on} (listing-detail E07-S3 spec E07S3-D10). The two photo columns say which photos the evaluated answer
+	 * could show (listing-publish E06-S14 spec 5.2).
 	 */
 	@Test
 	void columns_exactlyTheDecidedLists() {
@@ -90,7 +91,8 @@ class ListingEvaluationMigrationPostgresTest {
 		List<String> leases = columnsOf("listing_evaluation_leases");
 
 		assertAll(
-				() -> assertEquals(List.of("evaluated_at timestamp with time zone NO", "listing_id character varying(26) NO",
+				() -> assertEquals(List.of("evaluated_at timestamp with time zone NO", "exterior_photos boolean NO",
+						"interior_photos boolean NO", "listing_id character varying(26) NO",
 						"listing_row_version bigint NO", "visible boolean NO", "visited_on date YES"), fingerprints),
 				() -> assertEquals(List.of("lease_token character varying(36) NO", "lease_until timestamp with time zone NO",
 						"name character varying(40) NO"), leases));
