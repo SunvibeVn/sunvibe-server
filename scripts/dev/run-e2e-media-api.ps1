@@ -9,6 +9,8 @@
 # beside survey's in the same directory (a listing root inside survey's, or around it, stops the start-up), the stub
 # scanner and a processing container of their own: the second service of the same compose file, listing-media-processor,
 # published on 127.0.0.1:7301 only.
+# Photo publication is on here and nowhere else (listing-publish E06-S14): the public copies of shown photos go to a local
+# public store, one folder more in the same directory, and the API serves them at http://localhost:8091 to this machine.
 # It serves `npm run e2e:workspace`, so the inventory intake is on and the direct create off, as after turn-on
 # (property-create intake A-11): the inventory-intake project runs behind the photo projects.
 # The API sends its mail to a Mailpit of this run (SMTP on 127.0.0.1:1025, its API and inbox on 127.0.0.1:8025), as
@@ -45,10 +47,12 @@ $store = Join-Path $root 'store'
 $spool = Join-Path $root 'spool'
 $listingStore = Join-Path $root 'listing-store'
 $listingSpool = Join-Path $root 'listing-spool'
-New-Item -ItemType Directory -Path $store, $spool, $listingStore, $listingSpool -Force | Out-Null
+$listingPublic = Join-Path $root 'listing-public'
+New-Item -ItemType Directory -Path $store, $spool, $listingStore, $listingSpool, $listingPublic -Force | Out-Null
 
 try {
     Write-Host "survey-media e2e: profile dev, store root $store, processor $processorVersion on 127.0.0.1:7300 (survey) and 127.0.0.1:7301 (listing photos)"
+    Write-Host 'survey-media e2e: photo publication on, the public copies of listing photos at http://localhost:8091'
     docker compose -f $compose up --build -d
     if ($LASTEXITCODE -ne 0) { throw 'the dev processing containers did not start' }
 
@@ -83,7 +87,11 @@ try {
         '--app.listing.media.processor.kind=isolated',
         '--app.listing.media.processor.host=127.0.0.1',
         '--app.listing.media.processor.port=7301',
-        "--app.listing.media.processor.version=$processorVersion"
+        "--app.listing.media.processor.version=$processorVersion",
+        '--app.listing.public-media.publication-enabled=true',
+        '--app.listing.public-media.store=local',
+        "--app.listing.public-media.local.root=$listingPublic",
+        '--app.listing.public-media.base-url=http://localhost:8091'
     ) -join ' '
     & .\gradlew.bat :app:bootRun "--args=$arguments"
 }

@@ -10,6 +10,8 @@
 # beside survey's in the same directory (a listing root inside survey's, or around it, stops the start-up), the stub
 # scanner and a processing container of their own: the second service of the same compose file, listing-media-processor,
 # published on 127.0.0.1:7301 only.
+# Photo publication is on here and nowhere else (listing-publish E06-S14): the public copies of shown photos go to a local
+# public store, one folder more in the same directory, and the API serves them at http://localhost:8091 to this machine.
 # It serves `npm run e2e:workspace`, so the inventory intake is on and the direct create off, as after turn-on
 # (property-create intake A-11): the inventory-intake project runs behind the photo projects.
 # The API sends its mail to a Mailpit of this run (SMTP on 127.0.0.1:1025, its API and inbox on 127.0.0.1:8025), as
@@ -35,7 +37,7 @@ if [ "$paper_path" != true ] && [ "$paper_path" != false ]; then
 fi
 
 root=$(mktemp -d "${TMPDIR:-/tmp}/sunvibe-e2e-media.XXXXXX")
-mkdir -p "$root/store" "$root/spool" "$root/listing-store" "$root/listing-spool"
+mkdir -p "$root/store" "$root/spool" "$root/listing-store" "$root/listing-spool" "$root/listing-public"
 
 cleanup() {
   docker compose -f "$COMPOSE" down >/dev/null 2>&1 || true
@@ -49,6 +51,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 echo "survey-media e2e: profile dev, store root $root/store, processor $PROCESSOR_VERSION on 127.0.0.1:7300 (survey) and 127.0.0.1:7301 (listing photos)"
+echo "survey-media e2e: photo publication on, the public copies of listing photos at http://localhost:8091"
 docker compose -f "$COMPOSE" up --build -d
 
 export MAIL_HOST=localhost MAIL_PORT=1025 MAIL_SMTP_AUTH=false MAIL_STARTTLS=false MAIL_FROM=e2e@sunvibe.test
@@ -80,4 +83,8 @@ echo "survey-media e2e: Mailpit on 127.0.0.1:8025"
 --app.listing.media.processor.kind=isolated \
 --app.listing.media.processor.host=127.0.0.1 \
 --app.listing.media.processor.port=7301 \
---app.listing.media.processor.version=$PROCESSOR_VERSION"
+--app.listing.media.processor.version=$PROCESSOR_VERSION \
+--app.listing.public-media.publication-enabled=true \
+--app.listing.public-media.store=local \
+--app.listing.public-media.local.root=$root/listing-public \
+--app.listing.public-media.base-url=http://localhost:8091"
