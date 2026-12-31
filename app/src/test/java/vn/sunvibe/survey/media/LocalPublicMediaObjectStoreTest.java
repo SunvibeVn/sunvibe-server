@@ -134,7 +134,7 @@ class LocalPublicMediaObjectStoreTest {
 	void delete_keyLeavingTheRoot_refused() throws Exception {
 		Path outside = Files.write(folder.resolve("x"), bytes("outside"));
 
-		assertThrows(IllegalArgumentException.class, () -> store.delete(List.of("../x"), TIME));
+		assertThrows(IllegalArgumentException.class, () -> store.delete(List.of(".." + "/x"), TIME));
 		assertThrows(IllegalArgumentException.class, () -> store.delete(List.of(outside.toAbsolutePath().toString()), TIME));
 
 		assertTrue(Files.exists(outside));
