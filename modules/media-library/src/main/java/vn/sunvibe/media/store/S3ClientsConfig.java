@@ -9,6 +9,7 @@ import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
 import software.amazon.awssdk.http.apache.ApacheHttpClient;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.S3ClientBuilder;
 import software.amazon.awssdk.services.s3.S3Configuration;
 
 import java.time.Duration;
@@ -42,7 +43,22 @@ public final class S3ClientsConfig {
         return client(settings, PROBE_CONNECTIONS, PROBE_ACQUISITION);
     }
 
+    /**
+     * A client whose calls also end after {@code callDeadline} in all (listing-publish E06-S14 spec 5.8). The idle timeout
+     * alone never ends an answer that sends a byte now and then. A streamed body is read after the call, so its reader sets
+     * a limit of its own.
+     */
+    static S3Client deadlineClient(S3ClientSettings settings, Duration callDeadline) {
+        return builder(settings, settings.getConnections(), settings.acquisitionTimeout(),
+                ClientOverrideConfiguration.builder().apiCallTimeout(callDeadline)).build();
+    }
+
     private static S3Client client(S3ClientSettings settings, int maxConnections, Duration acquisitionTimeout) {
+        return builder(settings, maxConnections, acquisitionTimeout, ClientOverrideConfiguration.builder()).build();
+    }
+
+    private static S3ClientBuilder builder(S3ClientSettings settings, int maxConnections, Duration acquisitionTimeout,
+                                           ClientOverrideConfiguration.Builder override) {
         return S3Client.builder()
                 .endpointOverride(settings.endpoint())
                 .region(Region.of(settings.region()))
@@ -59,9 +75,6 @@ public final class S3ClientsConfig {
                         .connectionAcquisitionTimeout(acquisitionTimeout)
                         .connectionTimeout(Duration.ofSeconds(5))
                         .socketTimeout(settings.socketTimeout()))
-                .overrideConfiguration(ClientOverrideConfiguration.builder()
-                        .retryStrategy(AwsRetryStrategy.doNotRetry())
-                        .build())
-                .build();
+                .overrideConfiguration(override.retryStrategy(AwsRetryStrategy.doNotRetry()).build());
     }
 }

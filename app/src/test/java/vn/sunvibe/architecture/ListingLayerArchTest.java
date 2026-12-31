@@ -83,13 +83,15 @@ class ListingLayerArchTest {
 
 	/**
 	 * SV-356 item 1 (listing-publish E06-S11 spec 5.10): the library's scanner and store for dev, test and lan are chosen
-	 * by listing's configuration only, never named by a rule, a service or a controller.
+	 * by listing's configuration only, never named by a rule, a service or a controller. The public store of these
+	 * profiles is another one (listing-publish E06-S14 spec 5.8).
 	 */
 	@Test
 	void mainLayers_useNoDevOnlyMediaClient() {
 		noClasses().that().resideInAnyPackage(DOMAIN, APPLICATION, PRESENTATION)
 				.should().dependOnClassesThat(name("vn.sunvibe.media.scan.StubMalwareScanner")
-						.or(name("vn.sunvibe.media.store.LocalMediaObjectStore")))
+						.or(name("vn.sunvibe.media.store.LocalMediaObjectStore"))
+						.or(name("vn.sunvibe.media.store.LocalPublicMediaObjectStore")))
 				.check(classes);
 	}
 
