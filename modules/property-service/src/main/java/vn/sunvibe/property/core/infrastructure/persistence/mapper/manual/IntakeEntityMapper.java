@@ -10,6 +10,7 @@ import vn.sunvibe.property.core.domain.model.intake.IntakeTarget;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.intake.OwnerRequest;
+import vn.sunvibe.property.core.domain.model.intake.OldConfirmationAnswer;
 import vn.sunvibe.property.core.domain.model.intake.OwnerWithdrawal;
 import vn.sunvibe.property.core.domain.model.intake.PaperEvidence;
 import vn.sunvibe.property.core.domain.model.intake.ProofBinding;
@@ -26,6 +27,7 @@ import vn.sunvibe.property.core.infrastructure.persistence.entity.intake.IntakeU
 import vn.sunvibe.property.core.infrastructure.persistence.entity.intake.InventoryIntakeEntity;
 import vn.sunvibe.property.core.infrastructure.persistence.entity.intake.OwnerProofEntity;
 import vn.sunvibe.property.core.infrastructure.persistence.entity.intake.OwnerRequestEntity;
+import vn.sunvibe.property.core.infrastructure.persistence.entity.intake.OldConfirmationAnswerEntity;
 import vn.sunvibe.property.core.infrastructure.persistence.entity.intake.OwnerWithdrawalEntity;
 import vn.sunvibe.property.core.infrastructure.persistence.json.IntakeJsonCodec;
 
@@ -262,6 +264,31 @@ public class IntakeEntityMapper {
                 .toldOn(domain.report().toldOn())
                 .channel(domain.report().channel())
                 .informant(domain.report().informant())
+                .recordedByUserId(domain.recordedByUserId())
+                .recordedAt(domain.recordedAt())
+                .build();
+    }
+
+    public OldConfirmationAnswer toDomain(OldConfirmationAnswerEntity entity) {
+        return new OldConfirmationAnswer(entity.getId(), entity.getLeadId(), entity.getProofId(), entity.getAnswer(),
+                entity.getConfirmedBy(), entity.getContactedAt(), entity.getCheckMethod(), numbers(entity.getNumbersUsed()),
+                entity.getLeadSentBy(), entity.getQuestionVersion(), entity.getBasis(), entity.getRecordedByUserId(),
+                entity.getRecordedAt());
+    }
+
+    public OldConfirmationAnswerEntity toEntity(OldConfirmationAnswer domain) {
+        return OldConfirmationAnswerEntity.builder()
+                .id(domain.id())
+                .leadId(domain.leadId())
+                .proofId(domain.proofId())
+                .answer(domain.answer())
+                .confirmedBy(domain.confirmedBy())
+                .contactedAt(domain.contactedAtOrNull())
+                .checkMethod(domain.methodOrNull())
+                .numbersUsed(numbers(domain.numbersUsed()))
+                .leadSentBy(domain.leadSentBy())
+                .questionVersion(domain.questionVersion())
+                .basis(domain.basis())
                 .recordedByUserId(domain.recordedByUserId())
                 .recordedAt(domain.recordedAt())
                 .build();

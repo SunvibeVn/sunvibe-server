@@ -19,12 +19,15 @@ import vn.sunvibe.property.core.domain.model.intake.CaseOutcome;
 import vn.sunvibe.property.core.domain.model.intake.CaseOwnerAnswer;
 import vn.sunvibe.property.core.domain.model.intake.CaseSignal;
 import vn.sunvibe.property.core.domain.model.intake.CaseStatus;
+import vn.sunvibe.property.core.domain.model.intake.ConfirmationHolder;
 import vn.sunvibe.property.core.domain.model.intake.DuplicateCase;
 import vn.sunvibe.property.core.domain.model.intake.IntakeSourceRef;
 import vn.sunvibe.property.core.domain.model.intake.IntakeStatus;
 import vn.sunvibe.property.core.domain.model.intake.IntakeSuspension;
 import vn.sunvibe.property.core.domain.model.intake.IntakeTarget;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
+import vn.sunvibe.property.core.domain.model.intake.OldConfirmationAnswer;
+import vn.sunvibe.property.core.domain.model.intake.OldConfirmationReply;
 import vn.sunvibe.property.core.domain.model.intake.OwnerAnswer;
 import vn.sunvibe.property.core.domain.model.intake.OwnerCheckState;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
@@ -42,6 +45,7 @@ import vn.sunvibe.property.core.domain.model.property.enums.AssetType;
 import vn.sunvibe.property.core.domain.model.property.enums.RentalLayout;
 import vn.sunvibe.property.core.domain.model.party.CheckMethod;
 import vn.sunvibe.property.core.domain.model.party.CheckNumber;
+import vn.sunvibe.property.core.infrastructure.persistence.entity.intake.OldConfirmationAnswerEntity;
 import vn.sunvibe.property.core.infrastructure.persistence.entity.intake.OwnerProofEntity;
 import vn.sunvibe.property.core.infrastructure.persistence.json.IntakeJsonCodec;
 import vn.sunvibe.shared.testsupport.StoredColumns;
@@ -342,6 +346,32 @@ class IntakeEntityMapperTest {
 
             assertEquals(columns, StoredColumns.of(row));
             assertEquals(columns, StoredColumns.of(mapper.toEntity(mapper.toDomain(row))));
+        }
+
+        /** The rows are only ever added, so two columns that both ways swap would stay wrong. */
+        @Test
+        void oldConfirmationAnswer_everyFieldDistinct_keepsEachColumn() {
+            Map<String, Object> columns = expected("id", 12L, "lead_id", "lead-1", "proof_id", "proof-1",
+                    "answer", OldConfirmationReply.AGREED, "confirmed_by", ConfirmationHolder.SOMEBODY_ELSE,
+                    "contacted_at", at(1), "check_method", CheckMethod.CALL, "numbers_used", "LEAD_PHONE,LANDLORD_PHONE",
+                    "lead_sent_by", "OTHER_NOT_STAFF", "question_version", "questions-1", "basis", "basis-1",
+                    "recorded_by_user_id", "checker-1", "recorded_at", at(2));
+
+            var row = mapper.toEntity(new OldConfirmationAnswer(12L, "lead-1", "proof-1", OldConfirmationReply.AGREED,
+                    ConfirmationHolder.SOMEBODY_ELSE, at(1), CheckMethod.CALL,
+                    List.of(CheckNumber.LANDLORD_PHONE, CheckNumber.LEAD_PHONE), "OTHER_NOT_STAFF", "questions-1", "basis-1",
+                    "checker-1", at(2)));
+
+            assertEquals(columns, StoredColumns.of(row));
+            assertEquals(columns, StoredColumns.of(mapper.toEntity(mapper.toDomain(row))));
+        }
+
+        @Test
+        void oldConfirmationAnswer_textForms_showNoBasis() {
+            assertEquals("OldConfirmationAnswerEntityBuilder[hidden]",
+                    OldConfirmationAnswerEntity.builder().basis("Said Landlord One").toString());
+            assertEquals("OldConfirmationAnswerEntity[12]",
+                    OldConfirmationAnswerEntity.builder().id(12L).basis("Said Landlord One").build().toString());
         }
     }
 

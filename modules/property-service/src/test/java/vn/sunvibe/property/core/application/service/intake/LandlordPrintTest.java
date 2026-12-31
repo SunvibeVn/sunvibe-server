@@ -6,6 +6,7 @@ import vn.sunvibe.property.core.application.usecase.intake.IntakePreviewView;
 import vn.sunvibe.property.core.application.usecase.intake.InventoryCaseView;
 import vn.sunvibe.property.core.application.usecase.intake.LandlordView;
 import vn.sunvibe.property.core.application.usecase.intake.PaperCheckContext;
+import vn.sunvibe.property.core.domain.model.intake.OldConfirmationAnswer;
 import vn.sunvibe.property.core.presentation.dto.request.intake.CaseDecisionRequest;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.LandlordEvidenceRequest;
 
@@ -102,16 +103,26 @@ class LandlordPrintTest {
         List<Class<?>> records = new ArrayList<>();
         records.addAll(recordsBeside(LandlordEvidenceRequest.class, name -> true));
         records.addAll(recordsBeside(LandlordEvidenceCommand.class,
-                name -> Stream.of("Landlord", "Paper", "CaseOwner").anyMatch(name::startsWith)));
+                name -> Stream.of("Landlord", "Paper", "CaseOwner", "OldConfirmation").anyMatch(name::startsWith)));
         records.add(LandlordView.class);
         records.add(LandlordView.Managed.class);
         records.addAll(List.of(PaperCheckContext.class, PaperCheckContext.Signals.class, PaperCheckContext.Refusal.class));
         records.addAll(List.of(PaperCheckContext.Recheck.class, PaperCheckContext.Papers.class, PaperCheckContext.Paper.class,
-                PaperCheckContext.PhoneNotes.class, PaperCheckContext.PhoneNote.class));
+                PaperCheckContext.PhoneNotes.class, PaperCheckContext.PhoneNote.class,
+                PaperCheckContext.AccountConfirmations.class, PaperCheckContext.AccountAnswer.class));
 
         for (Class<?> type : records) {
             assertPrintsNothingPrivate(type);
         }
+    }
+
+    /** A stored answer about old confirmations prints its ids, the answer and its times, and nothing that anybody typed. */
+    @Test
+    void oldConfirmationAnswer_print_hidesItsWords() throws Exception {
+        String printed = filled(OldConfirmationAnswer.class).toString();
+
+        assertTrue(printed.contains(MARK + "leadId"), printed);
+        assertFalse(printed.replace(MARK + "leadId", "").contains(MARK), printed);
     }
 
     @Test

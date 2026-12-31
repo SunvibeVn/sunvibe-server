@@ -49,6 +49,11 @@ class OwnerPathChecks {
         return OwnerPathPolicy.of(facts(state));
     }
 
+    /** On paper as if the switch were on: what a landlord on paper may still say does not hang on it (spec 4.7, PL-49). */
+    boolean onPaperWhateverTheSwitch(IntakeState state) {
+        return OwnerPathPolicy.of(facts(state, true)).orElse(null) == OwnerPath.PAPER;
+    }
+
     /**
      * A result of an account whose home cannot be read at all keeps the answers it had before there was a paper path: a
      * request on it binds nobody (property-create intake spec 4.2). No account ever answers for a result on paper.
@@ -80,15 +85,19 @@ class OwnerPathChecks {
     }
 
     private PathFacts facts(IntakeState state) {
+        return facts(state, paperPath.on());
+    }
+
+    private PathFacts facts(IntakeState state, boolean switchOn) {
         InventoryIntake row = state.currentOrNull();
         InventoryIntake result = state.latestCompletedOrNull();
         // An account's proof answers a request of its row, so the request tells of both
         boolean accountWork = state.latestRequestOrNull() != null;
         if (row != null && row.getStatus() == IntakeStatus.COMPLETED) {
-            return new PathFacts(true, ownerOfHome(row), false, true, null, accountWork, paperPath.on());
+            return new PathFacts(true, ownerOfHome(row), false, true, null, accountWork, switchOn);
         }
         return new PathFacts(false, null, row != null && paperOnRow(state, row), result != null,
-                result == null ? null : ownerOfHome(result), accountWork, paperPath.on());
+                result == null ? null : ownerOfHome(result), accountWork, switchOn);
     }
 
     /** Evidence in force was read with the state. */

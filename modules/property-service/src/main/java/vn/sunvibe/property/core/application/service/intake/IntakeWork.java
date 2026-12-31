@@ -20,7 +20,10 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-/** Whether a user has worked a lead (property-create intake spec 4.3, D5-7, D5-15). Inside a transaction, as the port asks. */
+/**
+ * Whether a user has worked a lead (property-create intake spec 4.3, D5-7, D5-15). An account that ever confirmed the lead has:
+ * nobody checks their own word (paper-owner spec PL-50). Inside a transaction, as the port asks.
+ */
 @Component
 @RequiredArgsConstructor
 public class IntakeWork {

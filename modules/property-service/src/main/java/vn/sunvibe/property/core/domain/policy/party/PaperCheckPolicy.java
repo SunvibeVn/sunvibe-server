@@ -79,8 +79,8 @@ public final class PaperCheckPolicy {
     }
 
     /**
-     * A meeting takes no list of numbers. A call needs an independent number, which is the lead's phone when the landlord sent
-     * the lead or one read on the original document, and the record's phone, unless the lead's phone that served is that phone.
+     * A meeting takes no list of numbers. A call needs an independent number and the record's phone, unless the lead's phone that
+     * served is that phone.
      */
     private static boolean numbersAreEnough(CheckInput input, LeadPhone leadPhone) {
         Set<CheckNumber> numbers = input.numbersUsed();
@@ -90,11 +90,22 @@ public final class PaperCheckPolicy {
         if (numbers == null) {
             return false;
         }
-        boolean leadPhoneServes = numbers.contains(CheckNumber.LEAD_PHONE) && input.leadSentBy() == LeadSender.LANDLORD
-                && unusable(leadPhone).isEmpty();
-        boolean independent = leadPhoneServes || numbers.contains(CheckNumber.ORIGINAL_DOCUMENT_PHONE);
-        boolean recordsPhone = numbers.contains(CheckNumber.LANDLORD_PHONE) || leadPhoneServes && leadPhone.sameAsRecord();
-        return independent && recordsPhone;
+        boolean sentByLandlord = input.leadSentBy() == LeadSender.LANDLORD;
+        boolean recordsPhone = numbers.contains(CheckNumber.LANDLORD_PHONE)
+                || leadPhoneServes(numbers, sentByLandlord, leadPhone) && leadPhone.sameAsRecord();
+        return independentNumber(numbers, sentByLandlord, leadPhone) && recordsPhone;
+    }
+
+    /**
+     * Whether one of these numbers does not come from whoever typed the landlord's contact: the lead's phone when the landlord sent
+     * the lead, or one read on the original document.
+     */
+    public static boolean independentNumber(Set<CheckNumber> numbers, boolean sentByLandlord, LeadPhone leadPhone) {
+        return leadPhoneServes(numbers, sentByLandlord, leadPhone) || numbers.contains(CheckNumber.ORIGINAL_DOCUMENT_PHONE);
+    }
+
+    private static boolean leadPhoneServes(Set<CheckNumber> numbers, boolean sentByLandlord, LeadPhone leadPhone) {
+        return numbers.contains(CheckNumber.LEAD_PHONE) && sentByLandlord && unusable(leadPhone).isEmpty();
     }
 
     /** Why the lead's phone never counts as an independent number, the first reason of the enum; empty when it may. */

@@ -13539,6 +13539,125 @@
         "tags" : [ "Inventory intake" ]
       }
     },
+    "/api/v1/staff/owner-leads/{leadId}/inventory-intake/paper-check/old-confirmations" : {
+      "post" : {
+        "operationId" : "answerOldConfirmations",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "leadId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/OldConfirmationAnswerRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/IntakeBlockView"
+                }
+              }
+            },
+            "description" : "The block"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED, also for a field that does not belong to the answer, MALFORMED_REQUEST, or PAPER_CHECK_INCOMPLETE with the fields that keep the call or the meeting from being enough"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "OWNER_CHECK_NOT_ALLOWED: the caller worked on this lead, its evidence or its latest evidence on paper; CASE_NOT_ALLOWED: the lead waits behind another one in a decided case, and the caller worked on that one or its evidence; or the caller is no SALES_MANAGER or ADMIN"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "The lead or its evidence does not exist or is not visible, or the intake is off"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "OWNER_PATH_CLOSED; INTAKE_STATE: there is nothing to answer about, or AGREED with evidence that can neither be accepted nor was; or CONCURRENT_MODIFICATION: AGREED while the lead's latest evidence names another landlord, or, for every answer, another change held the landlord's record; nothing was stored"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "summary" : "Store what the landlord on paper says about the accounts that once confirmed this lead: one answer for all of them. The block stays as it is; the check context shows the answer",
+        "tags" : [ "Inventory intake" ]
+      }
+    },
     "/api/v1/staff/owner-leads/{leadId}/inventory-intake/paper-check/refusal" : {
       "post" : {
         "operationId" : "refusePaper",
@@ -31319,6 +31438,67 @@
         },
         "required" : [ "addressText", "provinceCode", "wardCode" ]
       },
+      "OldConfirmationAnswerRequest" : {
+        "type" : "object",
+        "properties" : {
+          "answer" : {
+            "type" : "string",
+            "description" : "AGREED: from now on only what the landlord tells staff stops the home on this lead. NOT_AGREED: the accounts that confirmed the lead can still stop it. IN_DOUBT: something speaks against relying on an earlier AGREED; it needs no call, and basis says what",
+            "enum" : [ "AGREED", "NOT_AGREED", "IN_DOUBT" ]
+          },
+          "basis" : {
+            "type" : "string",
+            "description" : "What was heard, at most 2000 characters and without an identity number",
+            "maxLength" : 4000,
+            "minLength" : 0
+          },
+          "confirmedBy" : {
+            "type" : "string",
+            "description" : "Whose account it was, by the landlord's word",
+            "enum" : [ "LANDLORD", "SOMEBODY_ELSE", "NOT_KNOWN" ]
+          },
+          "contactedAt" : {
+            "type" : [ "string", "null" ],
+            "format" : "date-time",
+            "description" : "When they spoke, now at the latest and at most 24 hours ago; for AGREED also after callAfter of the context. Needed, but for IN_DOUBT, which has none"
+          },
+          "leadSentBy" : {
+            "type" : "string",
+            "description" : "Who sent the lead, as the landlord said. NOT_ASKED not with AGREED; with IN_DOUBT only STAFF or NOT_ASKED",
+            "enum" : [ "LANDLORD", "OTHER_NOT_STAFF", "STAFF", "NOT_ASKED" ]
+          },
+          "method" : {
+            "type" : [ "string", "null" ],
+            "description" : "Needed, but for IN_DOUBT, which has none. AGREED needs a meeting when managerChecked of the context is true",
+            "enum" : [ "CALL", "IN_PERSON", null ]
+          },
+          "numbersUsed" : {
+            "type" : [ "array", "null" ],
+            "description" : "The numbers called; absent for a meeting and for IN_DOUBT. AGREED needs LEAD_PHONE of a lead that the landlord sent, or ORIGINAL_DOCUMENT_PHONE",
+            "items" : {
+              "type" : "string",
+              "enum" : [ "LEAD_PHONE", "LANDLORD_PHONE", "ORIGINAL_DOCUMENT_PHONE" ]
+            },
+            "maxItems" : 3,
+            "minItems" : 0
+          },
+          "proofId" : {
+            "type" : "string",
+            "description" : "The evidence on paper of this lead whose landlord was asked",
+            "maxLength" : 26,
+            "minLength" : 1,
+            "pattern" : "[0-9A-Za-z-]*"
+          },
+          "questionVersion" : {
+            "type" : "string",
+            "description" : "The version of the questions that were asked, as accountConfirmations of the context gives it",
+            "example" : "old-confirmations-2027-01",
+            "maxLength" : 40,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "answer", "basis", "confirmedBy", "leadSentBy", "proofId", "questionVersion" ]
+      },
       "OwnerCheckContext" : {
         "type" : "object",
         "properties" : {
@@ -31921,6 +32101,101 @@
           }
         }
       },
+      "PaperCheckAccountAnswer" : {
+        "type" : "object",
+        "properties" : {
+          "answer" : {
+            "type" : "string",
+            "enum" : [ "AGREED", "NOT_AGREED", "IN_DOUBT" ]
+          },
+          "basis" : {
+            "type" : "string"
+          },
+          "confirmedBy" : {
+            "type" : "string",
+            "description" : "Whose account it was, by the landlord's word",
+            "enum" : [ "LANDLORD", "SOMEBODY_ELSE", "NOT_KNOWN" ]
+          },
+          "contactedAt" : {
+            "type" : [ "string", "null" ],
+            "format" : "date-time",
+            "description" : "Null for IN_DOUBT"
+          },
+          "holds" : {
+            "type" : "boolean",
+            "description" : "True: an AGREED that still ends what those accounts can do. A NOT_AGREED or an IN_DOUBT never does"
+          },
+          "leadSentBy" : {
+            "type" : "string",
+            "description" : "Who sent the lead by the landlord's word",
+            "enum" : [ "LANDLORD", "OTHER_NOT_STAFF", "STAFF", "NOT_ASKED" ]
+          },
+          "method" : {
+            "type" : [ "string", "null" ],
+            "description" : "Null for IN_DOUBT",
+            "enum" : [ "CALL", "IN_PERSON", null ]
+          },
+          "numbersUsed" : {
+            "type" : "array",
+            "description" : "The numbers called; empty without a call",
+            "items" : {
+              "type" : "string",
+              "enum" : [ "LEAD_PHONE", "LANDLORD_PHONE", "ORIGINAL_DOCUMENT_PHONE" ]
+            }
+          },
+          "recordedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "recordedBy" : {
+            "type" : [ "string", "null" ],
+            "description" : "The name of who recorded it"
+          }
+        }
+      },
+      "PaperCheckAccountConfirmations" : {
+        "type" : "object",
+        "properties" : {
+          "answers" : {
+            "type" : "array",
+            "description" : "The latest 50 of them, the latest first",
+            "items" : {
+              "$ref" : "#/components/schemas/PaperCheckAccountAnswer"
+            }
+          },
+          "callAfter" : {
+            "type" : [ "string", "null" ],
+            "format" : "date-time",
+            "description" : "The call or the meeting for AGREED has to come after this time; null when there is none"
+          },
+          "canStop" : {
+            "type" : "boolean",
+            "description" : "True: an account that confirmed this lead can still stop it"
+          },
+          "endable" : {
+            "type" : "boolean",
+            "description" : "True: AGREED can be stored with the evidence shown, after a call or a meeting that is enough. NOT_AGREED and IN_DOUBT can be whenever canStop is true or an answer holds"
+          },
+          "lastTriedInVain" : {
+            "type" : [ "string", "null" ],
+            "format" : "date-time",
+            "description" : "When an account last tried to stop the lead while an AGREED held, whatever was answered later; null when none ever did"
+          },
+          "managerChecked" : {
+            "type" : "boolean",
+            "description" : "True: a manager had checked such an account, so AGREED needs a meeting"
+          },
+          "questionVersion" : {
+            "type" : "string",
+            "description" : "The version of the questions to ask; an answer sends it back"
+          },
+          "total" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "How many answers there are"
+          }
+        }
+      },
       "PaperCheckCancellationRequest" : {
         "type" : "object",
         "properties" : {
@@ -31956,6 +32231,14 @@
           "accepted" : {
             "type" : "boolean",
             "description" : "True for an acceptance, which can only be cancelled; false for evidence that waits"
+          },
+          "accountConfirmations" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/PaperCheckAccountConfirmations"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "What accounts that once confirmed this lead can still do, and what the landlord said about them. Null when recheckOnly, and for a caller who may not check the lead's latest evidence on paper"
           },
           "accountWithdrawnAt" : {
             "type" : [ "string", "null" ],
