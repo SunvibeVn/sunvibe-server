@@ -16,6 +16,7 @@ import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoCopy;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoCopyState;
 import vn.sunvibe.listing.core.domain.policy.listing.FreshnessPolicy;
+import vn.sunvibe.listing.core.domain.repository.ListingPhotoCopyDomainRepository.Source;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoCopyRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
@@ -29,7 +30,9 @@ import vn.sunvibe.shared.outbox.OutboxEvent;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static vn.sunvibe.listing.core.testsupport.RevisionFixtures.CODE;
@@ -50,6 +53,11 @@ final class PhotoCopyWorld {
     static final PhotoPublicationSettings SWITCHED_OFF = new PhotoPublicationSettings(false, true);
 
     final List<String> calls = new ArrayList<>();
+    /** What happens while a command waits for the listing's row and for E05's agreement. */
+    Runnable whileRowLocks = () -> {
+    };
+    Runnable whileAgreementLocks = () -> {
+    };
     final StubUnitInventoryPort units = new StubUnitInventoryPort();
     final StubAdvertisingRightPort rights = new StubAdvertisingRightPort() {
         @Override
@@ -61,6 +69,7 @@ final class PhotoCopyWorld {
         @Override
         public Optional<AdvertisingAnswerFacts> answerUnderShareLock(String unitId, String agreementId, Instant now) {
             calls.add("answerUnderShareLock");
+            whileAgreementLocks.run();
             return super.answerUnderShareLock(unitId, agreementId, now);
         }
 
@@ -74,6 +83,7 @@ final class PhotoCopyWorld {
         @Override
         public Optional<Long> lockRow(String listingId) {
             calls.add("lockRow");
+            whileRowLocks.run();
             return super.lockRow(listingId);
         }
 
@@ -89,7 +99,14 @@ final class PhotoCopyWorld {
             return super.findReadyPhotos(listingId, revisionNo);
         }
     };
-    final InMemoryListingPhotoCopyRepository copies = new InMemoryListingPhotoCopyRepository(photos, calls);
+    /** The rows of a photo's files where a test gives others than those of {@link ReadyPhotos}. */
+    final Map<String, List<Source>> sources = new HashMap<>();
+    final InMemoryListingPhotoCopyRepository copies = new InMemoryListingPhotoCopyRepository(photos, calls) {
+        @Override
+        public List<Source> findSources(String photoId) {
+            return sources.containsKey(photoId) ? sources.get(photoId) : super.findSources(photoId);
+        }
+    };
     final RecordingEventOutboxPort outbox = new RecordingEventOutboxPort() {
         @Override
         public void append(OutboxEvent event) {
@@ -116,7 +133,8 @@ final class PhotoCopyWorld {
 
     /** The steps with names that a test can tell: {@link #drawn(int)} counted from 1. */
     PhotoCopySteps steps(PhotoPublicationSettings settings) {
-        return new PhotoCopySteps(listings, photos, copies, conditions(), settings, outbox, () -> drawn(++drawn));
+        return new PhotoCopySteps(listings, photos, copies, conditions(), rights, settings, outbox,
+                () -> drawn(++drawn));
     }
 
     DisplayConditionsAssembler conditions() {

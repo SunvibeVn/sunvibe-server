@@ -93,7 +93,8 @@ class ListingPhotoCopySignalServiceTest {
             }
         }, new NoDatabaseTransactions());
         ListingPhotoCopySignalService service = new ListingPhotoCopySignalService(world.copies,
-                new PhotoCopySteps(held, world.photos, world.copies, world.conditions(), ON, world.outbox), transaction, ON);
+                new PhotoCopySteps(held, world.photos, world.copies, world.conditions(), world.rights, ON, world.outbox),
+                transaction, ON);
 
         assertThrows(ChangeInProgressException.class, () -> service.converge(LISTING));
         assertEquals(List.of(), world.copies.stored());

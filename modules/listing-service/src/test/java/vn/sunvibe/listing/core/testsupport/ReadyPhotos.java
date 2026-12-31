@@ -9,9 +9,12 @@ import vn.sunvibe.listing.core.domain.model.photo.SpaceLabel;
 import vn.sunvibe.listing.core.domain.repository.RevisionPhotoEntry;
 import vn.sunvibe.media.common.VariantKind;
 
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.List;
 
 /**
@@ -85,13 +88,30 @@ public final class ReadyPhotos {
         copies.linkImages(listingId, revisionNo, imageIds);
     }
 
+    /** The file the private store holds of the photo in that size, as its row describes it. */
+    public static byte[] file(int number, VariantKind kind) {
+        byte[] content = new byte[(kind == VariantKind.PREVIEW ? 200_000 : 20_000) + number];
+        Arrays.fill(content, (byte) number);
+        return content;
+    }
+
+    public static String sha256(byte[] content) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     private static List<ListingPhotoVariant> variants(int number) {
+        byte[] preview = file(number, VariantKind.PREVIEW);
+        byte[] thumbnail = file(number, VariantKind.THUMBNAIL);
         return List.of(
-                new ListingPhotoVariant(VariantKind.PREVIEW, 1, String.format("%064x", number * 10), 200_000L + number,
-                        PREVIEW_WIDTH, previewHeight(number), "1.0", CREATED),
-                new ListingPhotoVariant(VariantKind.THUMBNAIL, 1, String.format("%064x", number * 10 + 1),
-                        20_000L + number, THUMBNAIL_WIDTH, thumbnailHeight(number), "1.0", CREATED),
-                new ListingPhotoVariant(VariantKind.FULL, 1, String.format("%064x", number * 10 + 2), 900_000L + number,
-                        2_400, 1_500 + number, "1.0", CREATED));
+                new ListingPhotoVariant(VariantKind.PREVIEW, 1, sha256(preview), preview.length, PREVIEW_WIDTH,
+                        previewHeight(number), "1.0", CREATED),
+                new ListingPhotoVariant(VariantKind.THUMBNAIL, 1, sha256(thumbnail), thumbnail.length, THUMBNAIL_WIDTH,
+                        thumbnailHeight(number), "1.0", CREATED),
+                new ListingPhotoVariant(VariantKind.FULL, 1, String.format("%064x", number), 900_000L + number, 2_400,
+                        1_500 + number, "1.0", CREATED));
     }
 }
