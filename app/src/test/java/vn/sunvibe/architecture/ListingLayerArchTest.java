@@ -282,7 +282,10 @@ class ListingLayerArchTest {
 						ROOT + ".application.service.ListingPhotoCopyService"),
 				() -> usedOnlyBy(all, useCases + "ListingPhotoCopySignalUseCase",
 						"vn.sunvibe.integration.ListingPhotoCopyAdapter",
-						ROOT + ".application.service.ListingPhotoCopySignalService"));
+						ROOT + ".application.service.ListingPhotoCopySignalService"),
+				() -> usedOnlyBy(all, useCases + "ListingPhotoRemovalUseCase",
+						"vn.sunvibe.integration.ListingPhotoRemovalAdapter",
+						ROOT + ".application.service.ListingPhotoRemovalService"));
 	}
 
 	/**
