@@ -6,9 +6,13 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -267,25 +271,25 @@ class CloudflareImageHostAdapterTest {
 
 	/** The sweep purges and asks for foreign keys too (spec 5.11): whatever they hold, the call goes to the image host alone. */
 	@Test
-	void address_foreignKey_encodedOnTheHost() {
+	void address_foreignKey_encodedOnTheHost() throws Exception {
 		Map<String, String> paths = Map.of(
 				".." + "/x", "/%2E%2E/x",
 				"./x", "/%2E/x",
 				"a b/ä?#.jpg", "/a%20b/%C3%A4%3F%23.jpg",
-				"//evil.test/x", "///evil.test/x",
 				"x@y", "/x%40y",
 				"a%2Fb\\c", "/a%252Fb%5Cc");
 		paths.forEach((key, path) -> {
 			asked.clear();
-			purges.clear();
 
 			assertEquals(Map.of(key, 404), host().statuses(List.of(key), ENOUGH), path);
-			host().purge(List.of(key), ENOUGH);
 
 			assertEquals(List.of("GET " + path), asked);
-			assertEquals(List.of(baseUrl + path), files(purges.getFirst()));
-			assertEquals(baseUrl.getAuthority(), URI.create(files(purges.getFirst()).getFirst()).getAuthority());
+			assertPurgedAddress(key, path);
 		});
+
+		// Some releases of the JDK answer 400 to a path that starts with // before a handler sees it, so its server is not asked
+		assertPurgedAddress("//evil.test/x", "///evil.test/x");
+		assertEquals("GET ///evil.test/x HTTP/1.1", requestLineFor("//evil.test/x"));
 	}
 
 	// ==================== the two other kinds of host ====================
@@ -399,6 +403,34 @@ class CloudflareImageHostAdapterTest {
 		assertEquals(Set.of("files"), Set.copyOf(body.propertyNames()), "nothing but the addresses is sent");
 		body.path("files").forEach(address -> files.add(address.stringValue()));
 		return files;
+	}
+
+	private void assertPurgedAddress(String key, String path) {
+		purges.clear();
+
+		host().purge(List.of(key), ENOUGH);
+
+		List<String> files = files(purges.getFirst());
+		assertEquals(List.of(baseUrl + path), files);
+		assertEquals(baseUrl.getAuthority(), URI.create(files.getFirst()).getAuthority());
+	}
+
+	/** The first line of the question for this key, as a bare socket in the place of the image host receives it. */
+	private String requestLineFor(String key) throws Exception {
+		try (ServerSocket imageHost = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+			Future<String> requestLine = threads.submit(() -> {
+				try (Socket asking = imageHost.accept()) {
+					List<String> head = new BufferedReader(new InputStreamReader(asking.getInputStream(), StandardCharsets.US_ASCII))
+							.lines().takeWhile(line -> !line.isEmpty()).toList();
+					asking.getOutputStream().write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+							.getBytes(StandardCharsets.US_ASCII));
+					return head.getFirst();
+				}
+			});
+			CloudflareImageHostAdapter.local(URI.create("http://127.0.0.1:" + imageHost.getLocalPort()))
+					.statuses(List.of(key), ENOUGH);
+			return requestLine.get(30, TimeUnit.SECONDS);
+		}
 	}
 
 	/** Neither the text nor a cause holds a value; the outbox may name the class alone, and still. */
