@@ -64,6 +64,11 @@ public class InMemoryListingPhotoCopyRepository implements ListingPhotoCopyDomai
         approvedLive.put(listingId, revisionNo);
     }
 
+    /** The listing has no live revision, or one whose stored decision did not approve it. */
+    public void nothingApprovedLive(String listingId) {
+        approvedLive.remove(listingId);
+    }
+
     /** The publication of the listing goes, and its image rows with it. */
     public void deletePublication(String listingId) {
         images.remove(listingId);
