@@ -29,8 +29,9 @@ class ListingPublicPreviewApiPostgresTest extends ListingPublicationApiTestBase 
 
 	private static final String NOT_FOUND = "NOT_FOUND|The resource was not found.|[]";
 	private static final List<String> PREVIEW_FIELDS = List.of("areaSqm", "bathrooms", "bedrooms", "code",
-			"description", "features", "lastConfirmedOn", "liveOn", "propertyType", "provinceCode", "provinceName",
-			"revisionNo", "revisionStatus", "terms", "title", "transactionType", "wardCode", "wardName");
+			"description", "features", "lastConfirmedOn", "liveOn", "photos", "photosTakenOn", "propertyType",
+			"provinceCode", "provinceName", "revisionNo", "revisionStatus", "terms", "title", "transactionType",
+			"wardCode", "wardName");
 	private static final List<String> COMMON_FIELDS = List.of("code", "transactionType", "propertyType",
 			"provinceCode", "provinceName", "wardCode", "wardName", "bedrooms", "bathrooms", "areaSqm", "terms", "title",
 			"description", "features", "liveOn", "lastConfirmedOn");

@@ -2,6 +2,7 @@ package vn.sunvibe.listing.core.application.service;
 
 import org.junit.jupiter.api.Test;
 import vn.sunvibe.listing.core.application.exception.ListingNotFoundException;
+import vn.sunvibe.listing.core.application.query.ListingPublicPreviewView;
 import vn.sunvibe.listing.core.application.query.ListingPublicationView;
 import vn.sunvibe.listing.core.application.query.LiveDifferenceView;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingReviewFacts;
@@ -21,17 +22,26 @@ import vn.sunvibe.listing.core.domain.model.listing.RevisionTerms;
 import vn.sunvibe.listing.core.domain.model.listing.TermsSource;
 import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoDifference;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoRejectionReason;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoStatus;
+import vn.sunvibe.listing.core.domain.model.photo.SpaceLabel;
 import vn.sunvibe.listing.core.domain.policy.listing.FreshnessPolicy;
+import vn.sunvibe.listing.core.domain.repository.RevisionPhotoEntry;
+import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoCopyRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
 import vn.sunvibe.listing.core.testsupport.OneInstant;
+import vn.sunvibe.listing.core.testsupport.PhotoFixtures;
+import vn.sunvibe.listing.core.testsupport.ReadyPhotos;
 import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
 import vn.sunvibe.listing.core.testsupport.StubUnitInventoryPort;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
@@ -68,6 +78,8 @@ class ListingPublicationQueryServiceTest {
             new ListingPublicationView.DisplayAnswer(true, List.of(), List.of());
 
     private final InMemoryListingPhotoRepository photos = new InMemoryListingPhotoRepository();
+    private final InMemoryListingPhotoCopyRepository copies = new InMemoryListingPhotoCopyRepository(photos);
+    private final ReadyPhotos ready = new ReadyPhotos(LISTING, photos, copies);
     private InMemoryListingRepository listings = new InMemoryListingRepository();
     private StubAdvertisingRightPort rights = new StubAdvertisingRightPort();
     private StubUnitInventoryPort units = new StubUnitInventoryPort();
@@ -287,6 +299,158 @@ class ListingPublicationQueryServiceTest {
                         () -> service().publicPreview(LISTING, 2, SALE_VIEWER)));
         assertEquals(List.of("standings [" + AGREEMENT + "]", "displayFacts [" + UNIT + " " + AGREEMENT + "]",
                 "standings [" + AGREEMENT + "]"), rights.calls());
+    }
+
+    // ==================== listing-publish E06-S14: the photos of the preview (spec 4.1, 5.6) ====================
+
+    /** S14-AC-11: the READY photos in the Sale's order with their cover and the earliest day, whatever the status. */
+    @Test
+    void publicPreview_eachRevisionStatus_readyPhotosInOrderWithCover() {
+        ready.in(1, 2, SpaceLabel.BEDROOM, false);
+        ready.in(1, 3, SpaceLabel.EXTERIOR, true);
+        photos.put(PhotoFixtures.finished(4, PhotoStatus.REJECTED, PhotoRejectionReason.UNREADABLE, CREATED),
+                RevisionPhotoEntry.added(LISTING, 1, PhotoFixtures.photoId(4), CREATED));
+        List<ListingPublicPreviewView.Photo> expected = List.of(previewPhoto(2, false), previewPhoto(3, true));
+
+        for (RevisionStatus status : RevisionStatus.values()) {
+            world(status == RevisionStatus.LIVE ? ListingState.PUBLISHED : ListingState.UNPUBLISHED, false,
+                    switch (status) {
+                        case LIVE -> live(1);
+                        case PENDING_REVIEW -> RevisionFixtures.pending(1);
+                        default -> RevisionFixtures.withStatus(1, status);
+                    });
+
+            ListingPublicPreviewView view = service().publicPreview(LISTING, 1, SALE_VIEWER);
+
+            assertAll(status.name(),
+                    () -> assertEquals(status, view.revisionStatus()),
+                    () -> assertEquals(expected, view.photos()),
+                    () -> assertEquals(ReadyPhotos.capturedOn(2), view.photosTakenOnOrNull()));
+        }
+    }
+
+    /** SV-524: each item of the permission alone; without the cover's, the first photo left is the cover. */
+    @Test
+    void publicPreview_eachPermission_onlyItsLabels() {
+        ready.in(1, 2, SpaceLabel.BEDROOM, false);
+        ready.in(1, 3, SpaceLabel.EXTERIOR, true);
+        world(ListingState.UNPUBLISHED, false, RevisionFixtures.draft(1));
+
+        Map<String, List<ListingPublicPreviewView.Photo>> answered = new LinkedHashMap<>();
+        for (boolean interior : List.of(true, false)) {
+            for (boolean exterior : List.of(true, false)) {
+                rights.review(review(true, List.of(), interior, exterior));
+                answered.put(interior + " " + exterior, service().publicPreview(LISTING, 1, SALE_VIEWER).photos());
+            }
+        }
+
+        assertEquals(Map.of("true true", List.of(previewPhoto(2, false), previewPhoto(3, true)),
+                "true false", List.of(previewPhoto(2, true)),
+                "false true", List.of(previewPhoto(3, true)),
+                "false false", List.of()), answered);
+    }
+
+    /** A suspended agreement lets no photo be public now, and changes no other group of the preview. */
+    @Test
+    void publicPreview_agreementSuspended_noPhotoEveryOtherGroup() {
+        ready.in(1, 2, SpaceLabel.BEDROOM, true);
+        world(ListingState.PUBLISHED, false, live(1));
+        ListingPublicPreviewView before = service().publicPreview(LISTING, 1, SALE_VIEWER);
+        rights.review(review(false, List.of(AgreementReasonGroup.SUSPENDED.name()), false, false));
+
+        ListingPublicPreviewView suspended = service().publicPreview(LISTING, 1, SALE_VIEWER);
+
+        assertAll(
+                () -> assertEquals(1, before.photos().size()),
+                () -> assertEquals(new ListingPublicPreviewView(before.revisionNo(), before.revisionStatus(),
+                        before.code(), before.transactionType(), before.propertyTypeOrNull(), before.provinceCodeOrNull(),
+                        before.provinceNameOrNull(), before.wardCodeOrNull(), before.wardNameOrNull(),
+                        before.bedroomsOrNull(), before.bathroomsOrNull(), before.areaSqmOrNull(), before.termsOrNull(),
+                        before.titleOrNull(), before.descriptionOrNull(), before.features(), before.liveOnOrNull(),
+                        before.lastConfirmedOnOrNull(), List.of(), null), suspended));
+    }
+
+    /** S14-AC-24: a photo that may not be used again would not be shown by a new live revision, the live one's too. */
+    @Test
+    void publicPreview_markedPhoto_leftOut() {
+        ready.in(1, 2, SpaceLabel.BEDROOM, true);
+        ready.in(1, 3, SpaceLabel.KITCHEN, false);
+        photos.bar(PhotoFixtures.photoId(2), "01REVIEWER", CREATED);
+        world(ListingState.PUBLISHED, false, live(1));
+
+        ListingPublicPreviewView view = service().publicPreview(LISTING, 1, SALE_VIEWER);
+
+        assertAll(
+                () -> assertEquals(List.of(previewPhoto(3, true)), view.photos()),
+                () -> assertEquals(ReadyPhotos.capturedOn(3), view.photosTakenOnOrNull()));
+    }
+
+    @Test
+    void publicPreview_photoThatCouldBeShown_reviewAskedOnceAtTheSameInstant() {
+        ready.in(1, 2, SpaceLabel.BEDROOM, true);
+        ready.in(1, 3, SpaceLabel.KITCHEN, false);
+        world(ListingState.UNPUBLISHED, false, RevisionFixtures.draft(1));
+
+        OneInstant.assertOwn("publicPreview", rights, () -> service().publicPreview(LISTING, 1, SALE_VIEWER));
+
+        assertAll(
+                () -> assertEquals(List.of("standings [" + AGREEMENT + "]", "review " + UNIT + " " + AGREEMENT),
+                        rights.calls()),
+                () -> assertEquals(List.of(LISTING + " 1"), photos.readyReads()));
+    }
+
+    /** Spec 4.1: without a photo that could be shown, the preview makes the calls to E05 it always made. */
+    @Test
+    void publicPreview_onlyMarkedRemovedOrUnfinished_reviewNotAsked() {
+        ready.in(1, 2, SpaceLabel.BEDROOM, true);
+        photos.bar(PhotoFixtures.photoId(2), "01REVIEWER", CREATED);
+        ready.in(1, 3, SpaceLabel.BEDROOM, false);
+        photos.markRemoved(LISTING, 1, PhotoFixtures.photoId(3), SALE, CREATED, null);
+        photos.put(PhotoFixtures.awaiting(4, CREATED),
+                RevisionPhotoEntry.added(LISTING, 1, PhotoFixtures.photoId(4), CREATED));
+        world(ListingState.UNPUBLISHED, false, RevisionFixtures.draft(1));
+
+        ListingPublicPreviewView view = service().publicPreview(LISTING, 1, SALE_VIEWER);
+
+        assertAll(
+                () -> assertEquals(List.of(), view.photos()),
+                () -> assertNull(view.photosTakenOnOrNull()),
+                () -> assertEquals(List.of("standings [" + AGREEMENT + "]"), rights.calls()));
+    }
+
+    /** Spec 4.1: what the revision would show does not depend on the switch or on a copy, so the read knows neither. */
+    @Test
+    void publicPreview_publicationOff_photosStillAnswered() {
+        ready.in(1, 2, SpaceLabel.BEDROOM, true);
+        world(ListingState.PUBLISHED, false, live(1));
+
+        assertEquals(List.of(previewPhoto(2, true)), service().publicPreview(LISTING, 1, SALE_VIEWER).photos());
+        assertEquals(List.of(), copies.stored(), "no copy is on record");
+    }
+
+    /** Fail closed: E05 answers nothing for the pair, so no photo may be shown. */
+    @Test
+    void publicPreview_noE05Answer_noPhoto() {
+        ready.in(1, 2, SpaceLabel.BEDROOM, true);
+        world(ListingState.PUBLISHED, false, live(1));
+        rights = new StubAdvertisingRightPort();
+        rights.standing(new AgreementStandingFacts(AGREEMENT, UNIT, "LONG_TERM_RENT", false, SALE));
+
+        ListingPublicPreviewView view = service().publicPreview(LISTING, 1, SALE_VIEWER);
+
+        assertAll(
+                () -> assertEquals(List.of(), view.photos()),
+                () -> assertNull(view.photosTakenOnOrNull()));
+    }
+
+    private static ListingPublicPreviewView.Photo previewPhoto(int number, boolean cover) {
+        return new ListingPublicPreviewView.Photo(PhotoFixtures.photoId(number), cover, ReadyPhotos.caption(number));
+    }
+
+    private static AdvertisingReviewFacts review(boolean allowed, List<String> groups, boolean interior,
+                                                 boolean exterior) {
+        return new AdvertisingReviewFacts(UNIT, AGREEMENT, false, allowed, groups, null, interior, exterior,
+                DisplayConditionsAssemblerTest.snapshotTerms(), null, null);
     }
 
     /**

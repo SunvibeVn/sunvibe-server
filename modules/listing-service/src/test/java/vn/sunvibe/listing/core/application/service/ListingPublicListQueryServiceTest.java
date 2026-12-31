@@ -71,7 +71,7 @@ class ListingPublicListQueryServiceTest {
 
     private ListingPublicQueryService service() {
         return new ListingPublicQueryService(listings, new DisplayConditionsAssembler(rights, units, listings), wards,
-                new VisitDateAssembler(new StubVisitDatePort()));
+                new VisitDateAssembler(new StubVisitDatePort()), ShownPhotosAssemblerTest.noPhoto());
     }
 
     /**
@@ -221,7 +221,7 @@ class ListingPublicListQueryServiceTest {
         shown(today.minusDays(1), NOW);
         ListingPublicQueryService emptyCatalog = new ListingPublicQueryService(listings,
                 new DisplayConditionsAssembler(rights, units, listings), new StubWardCatalogPort(),
-                new VisitDateAssembler(new StubVisitDatePort()));
+                new VisitDateAssembler(new StubVisitDatePort()), ShownPhotosAssemblerTest.noPhoto());
 
         assertThrows(IllegalStateException.class,
                 () -> emptyCatalog.publicListings(ListingPublicListQuery.unfiltered(1)));
@@ -260,7 +260,8 @@ class ListingPublicListQueryServiceTest {
         }
         StubVisitDatePort visitDates = new StubVisitDatePort();
         ListingPublicQueryService service = new ListingPublicQueryService(listings,
-                new DisplayConditionsAssembler(rights, units, listings), wards, new VisitDateAssembler(visitDates));
+                new DisplayConditionsAssembler(rights, units, listings), wards, new VisitDateAssembler(visitDates),
+                ShownPhotosAssemblerTest.noPhoto());
 
         ListingPublicListView view = service.publicListings(ListingPublicListQuery.unfiltered(1));
 

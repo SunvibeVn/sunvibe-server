@@ -1322,7 +1322,7 @@ class ListingEvaluationServiceTest {
             try {
                 new ListingPublicQueryService(listings, new DisplayConditionsAssembler(rights, units, listings),
                         new StubWardCatalogPort().ward(new WardFacts("20194", "Hải Vân", "WARD", "48", "Đà Nẵng")),
-                        new VisitDateAssembler(new StubVisitDatePort()))
+                        new VisitDateAssembler(new StubVisitDatePort()), ShownPhotosAssemblerTest.noPhoto())
                         .publicListing(codeOf(1));
                 return true;
             } catch (ListingNotFoundException e) {

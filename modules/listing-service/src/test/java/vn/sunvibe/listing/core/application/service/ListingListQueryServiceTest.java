@@ -201,7 +201,7 @@ class ListingListQueryServiceTest {
         ListingPublicQueryService publicReads = new ListingPublicQueryService(listings,
                 new DisplayConditionsAssembler(rights, units, listings), new StubWardCatalogPort().ward(
                 new WardFacts("20194", "Hải Vân", "WARD", "48", "Đà Nẵng")),
-                new VisitDateAssembler(new StubVisitDatePort()));
+                new VisitDateAssembler(new StubVisitDatePort()), ShownPhotosAssemblerTest.noPhoto());
         ListingPublicationQueryService publicationReads = new ListingPublicationQueryService(listings,
                 new InMemoryListingPhotoRepository(), rights, new DisplayConditionsAssembler(rights, units, listings));
         List<ListingListView.Item> readable = service().listingsAt(NONE, MANAGER, now).items().stream()

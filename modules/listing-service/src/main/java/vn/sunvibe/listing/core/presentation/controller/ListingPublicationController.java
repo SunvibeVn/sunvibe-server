@@ -131,13 +131,16 @@ public class ListingPublicationController {
 
     /**
      * listing-publish US-2 AC-3 (E06-S7 spec E06S7-D9): a revision's public data as it would be published; the listing
-     * read's gate and the revision read's scope; data only, no display condition.
+     * read's gate and the revision read's scope; with the photos it would show if it went live now (listing-publish E06-S14
+     * spec 4.1).
      */
     @GetMapping("/{listingId}/revisions/{revisionNo}/public-preview")
     @PreAuthorize("hasAnyRole('SALE','SALE_LEADER','SALES_MANAGER','ADMIN','LISTING_REVIEWER')")
     @Operation(operationId = "getListingRevisionPublicPreview",
             summary = "A revision's public data as it would be published: the groups of the public answer from the"
-                    + " revision itself, with its unit snapshot's place names")
+                    + " revision itself, with its unit snapshot's place names",
+            description = "A photo outside the agreement's current photo permission, and a photo that may not be used"
+                    + " again, is left out. Such a photo of the live revision may still be public.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "The preview; the unit fields and names are null before"
                     + " the submission, the terms before a snapshot, liveOn unless the revision went live"),
