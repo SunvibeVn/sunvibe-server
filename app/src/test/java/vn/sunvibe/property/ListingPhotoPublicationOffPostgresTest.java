@@ -2,6 +2,7 @@ package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -12,6 +13,9 @@ import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.context.TestPropertySource;
 
 import vn.sunvibe.media.common.VariantKind;
@@ -24,6 +28,7 @@ import vn.sunvibe.media.common.VariantKind;
  */
 @TestPropertySource(properties = {"app.listing.public-media.publication-enabled=false", "app.command.lock-wait=3s",
 		"app.command.bound=7s"})
+@ExtendWith(OutputCaptureExtension.class)
 class ListingPhotoPublicationOffPostgresTest extends ListingPhotoCopyApiTestBase {
 
 	@Override
@@ -59,6 +64,33 @@ class ListingPhotoPublicationOffPostgresTest extends ListingPhotoCopyApiTestBase
 		assertEquals(List.of(), copyRows(listing.listingId()));
 		assertFalse(photoCopies.copyNext());
 		assertEquals(200, publicRead(listing.listingId()).status());
+	}
+
+	/**
+	 * S14-AC-21: a listing that another transaction holds keeps its copy until the next sweep, and the one after it in the
+	 * order of the sweep does not wait for that.
+	 */
+	@Test
+	void sweep_rowHeldElsewhere_othersConvergedThenIt(CapturedOutput output) throws Exception {
+		PhotoListing held = liveWithPhotos("BEDROOM");
+		String heldImage = copyFromBefore(held, 'b');
+		PhotoListing other = liveWithPhotos("BEDROOM");
+		copyFromBefore(other, 'c');
+		assertTrue(held.listingId().compareTo(other.listingId()) < 0, "the held listing is not the first one");
+		int logged = output.getAll().length();
+
+		try (Hold row = new Hold(ListingLockWaits.LISTING, held.listingId())) {
+			resultOf(executor.submit(photoSweep::sweep));
+
+			assertEquals(List.of("LIVE"), copyStates(held.photo(0)));
+			assertEquals(List.of(200, 200), statuses(heldImage));
+			assertEquals(List.of("REMOVING"), copyStates(other.photo(0)));
+			assertTrue(output.getAll().substring(logged).contains("LISTING_PUBLIC_PHOTO_SWEEP_LISTINGS_BUSY count=1"));
+		}
+
+		photoSweep.sweep();
+		assertEquals(List.of("REMOVING"), copyStates(held.photo(0)));
+		assertEquals(List.of(404, 404), statuses(heldImage));
 	}
 
 	/** The first photo's copy as publication left it before it was switched off: live, its place and its two files. */

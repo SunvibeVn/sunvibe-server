@@ -23,9 +23,11 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.AfterEach;
@@ -39,6 +41,9 @@ import org.springframework.core.env.Environment;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.transaction.ConfigurableTransactionManager;
+import org.springframework.transaction.TransactionExecution;
+import org.springframework.transaction.TransactionExecutionListener;
 
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
@@ -309,6 +314,77 @@ abstract class ListingPhotoCopyApiTestBase extends ListingPhotoApiTestBase {
 
 	void deliverRemovals() {
 		outboxWorker.deliverConsumer(ListingPhotoRemovalAdapter.NAME);
+	}
+
+	// ==================== forced interleavings (E06-S14 spec 5.12) ====================
+
+	/**
+	 * Work on a thread of its own that stands right before its nth commit until it is closed: what it wrote is not to be
+	 * seen yet, and it holds its locks. {@link HeldCommand} does this for a command, which commits once; the use case that
+	 * makes a copy commits twice, the claim and the step to live.
+	 */
+	final class HeldCommit implements AutoCloseable {
+
+		private final Gate commit = new Gate();
+		private final Future<?> owner;
+
+		HeldCommit(int nth, Runnable work) throws Exception {
+			owner = executor.submit(() -> stoppedAtCommit(nth, work));
+			while (!commit.held.await(100, TimeUnit.MILLISECONDS)) {
+				assertTrue(!owner.isDone() || commit.held.getCount() == 0, () -> "it ended before that commit: " + end());
+			}
+		}
+
+		private void stoppedAtCommit(int nth, Runnable work) {
+			ConfigurableTransactionManager manager = (ConfigurableTransactionManager) transactionManager;
+			Thread thread = Thread.currentThread();
+			AtomicInteger commits = new AtomicInteger();
+			TransactionExecutionListener listener = new TransactionExecutionListener() {
+				@Override
+				public void beforeCommit(TransactionExecution transaction) {
+					if (Thread.currentThread() == thread && commits.incrementAndGet() == nth) {
+						commit.hold();
+					}
+				}
+			};
+			changeListeners(manager, listeners -> listeners.add(listener));
+			try {
+				work.run();
+			} finally {
+				changeListeners(manager, listeners -> listeners.remove(listener));
+			}
+		}
+
+		private String end() {
+			try {
+				owner.get();
+				return "without an error";
+			} catch (Exception e) {
+				return String.valueOf(e.getCause());
+			}
+		}
+
+		/** Lets it commit and waits for its end. */
+		@Override
+		public void close() throws Exception {
+			commit.release();
+			owner.get(WAIT_SECONDS, TimeUnit.SECONDS);
+		}
+	}
+
+	/** On a copy, as {@link ListingApiTestBase} does it: other threads read the list while they commit. */
+	private static void changeListeners(ConfigurableTransactionManager manager,
+			Consumer<List<TransactionExecutionListener>> change) {
+		synchronized (manager) {
+			List<TransactionExecutionListener> listeners = new ArrayList<>(manager.getTransactionExecutionListeners());
+			change.accept(listeners);
+			manager.setTransactionExecutionListeners(listeners);
+		}
+	}
+
+	/** What a thread the test let go comes to. */
+	static <T> T resultOf(Future<T> work) throws Exception {
+		return work.get(WAIT_SECONDS, TimeUnit.SECONDS);
 	}
 
 	// ==================== what the public sees, and what is on record ====================
