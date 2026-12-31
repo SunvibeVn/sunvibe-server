@@ -3,6 +3,8 @@ package vn.sunvibe.listing;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
+import java.util.List;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -11,6 +13,7 @@ import org.springframework.test.context.ActiveProfiles;
 
 import vn.sunvibe.listing.core.application.shared.PhotoPublicationSettings;
 import vn.sunvibe.listing.core.domain.repository.ListingPhotoCopyDomainRepository;
+import vn.sunvibe.listing.core.infrastructure.config.ListingPublicPhotoScheduling;
 
 /**
  * The whole application where Flyway does not run (listing-publish E06-S14 spec 5.10; E06S14-D23): Hibernate makes the
@@ -28,6 +31,9 @@ class ListingPublicPhotoStartTest {
 	private PhotoPublicationSettings settings;
 
 	@Autowired
+	private ListingPublicPhotoScheduling scheduling;
+
+	@Autowired
 	private JdbcTemplate jdbc;
 
 	@Test
@@ -39,5 +45,10 @@ class ListingPublicPhotoStartTest {
 
 		assertFalse(copies.anyNotGone());
 		assertEquals(PhotoPublicationSettings.OFF, settings);
+	}
+
+	@Test
+	void start_noStore_noLoopRegistered() {
+		assertEquals(List.of(), scheduling.registeredTasks());
 	}
 }

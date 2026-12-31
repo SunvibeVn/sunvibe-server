@@ -2,6 +2,7 @@ package vn.sunvibe.listing.core.infrastructure.config;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.boot.convert.ApplicationConversionService;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.scheduling.TaskScheduler;
@@ -12,6 +13,9 @@ import vn.sunvibe.listing.core.application.shared.external.media.PublicPhotoDele
 import vn.sunvibe.listing.core.application.shared.external.media.PublicPhotoPutPort;
 import vn.sunvibe.listing.core.application.shared.external.media.PublicPhotoSweepPort;
 import vn.sunvibe.listing.core.domain.repository.ListingPhotoCopyDomainRepository;
+import vn.sunvibe.listing.core.infrastructure.scheduling.ListingPhotoCopyJob;
+import vn.sunvibe.listing.core.infrastructure.scheduling.ListingPhotoCopyRemovalJob;
+import vn.sunvibe.listing.core.infrastructure.scheduling.ListingPublicPhotoSweepJob;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoCopyRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoRepository;
 import vn.sunvibe.listing.core.testsupport.PhotoFixtures;
@@ -368,7 +372,13 @@ class ListingPublicPhotoConfigTest {
         context.getEnvironment().setActiveProfiles(profiles);
         context.getEnvironment().getPropertySources()
                 .addFirst(new MapPropertySource("test", new HashMap<>(properties)));
+        // as Spring Boot reads a time such as 5s
+        context.getBeanFactory().setConversionService(ApplicationConversionService.getSharedInstance());
         context.registerBean(ListingPhotoCopyDomainRepository.class, () -> copies);
+        // none of the jobs comes to its turn: each context is closed long before the first poll
+        context.registerBean(ListingPhotoCopyJob.class, () -> new ListingPhotoCopyJob(null));
+        context.registerBean(ListingPhotoCopyRemovalJob.class, () -> new ListingPhotoCopyRemovalJob(null));
+        context.registerBean(ListingPublicPhotoSweepJob.class, () -> new ListingPublicPhotoSweepJob(null));
         context.register(ListingPhotoConfig.class, ListingPublicPhotoConfig.class);
         try {
             context.refresh();

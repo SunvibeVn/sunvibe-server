@@ -12,8 +12,10 @@ import org.springframework.scheduling.config.ScheduledTask;
 import org.springframework.scheduling.config.ScheduledTaskHolder;
 
 import vn.sunvibe.listing.core.application.usecase.ListingEvaluationUseCase;
+import vn.sunvibe.listing.core.application.usecase.ListingPhotoCopyUseCase;
 import vn.sunvibe.listing.core.application.usecase.ListingPhotoProcessingUseCase;
 import vn.sunvibe.listing.core.application.usecase.ListingPhotoSweepUseCase;
+import vn.sunvibe.listing.core.application.usecase.ListingPublicPhotoSweepUseCase;
 
 /**
  * The listing job is scheduled by the module itself (listing-publish E06-S7c spec E06S7c-D2, LJ-20), as
@@ -28,9 +30,11 @@ class ListingSchedulingConfigTest {
 			// the job reads its interval as a Duration ("30s"), as Boot converts it
 			context.getBeanFactory().setConversionService(ApplicationConversionService.getSharedInstance());
 			context.registerBean(ListingEvaluationUseCase.class, () -> unused(ListingEvaluationUseCase.class));
-			// the two photo jobs of the package need theirs to be built; the photos' own scheduler is not in this context
+			// the photo jobs of the package need theirs to be built; the photos' own schedulers are not in this context
 			context.registerBean(ListingPhotoProcessingUseCase.class, () -> unused(ListingPhotoProcessingUseCase.class));
 			context.registerBean(ListingPhotoSweepUseCase.class, () -> unused(ListingPhotoSweepUseCase.class));
+			context.registerBean(ListingPhotoCopyUseCase.class, () -> unused(ListingPhotoCopyUseCase.class));
+			context.registerBean(ListingPublicPhotoSweepUseCase.class, () -> unused(ListingPublicPhotoSweepUseCase.class));
 			context.register(ListingSchedulingConfig.class);
 			context.scan("vn.sunvibe.listing.core.infrastructure.scheduling");
 			context.refresh();

@@ -28,6 +28,7 @@ import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 import org.springframework.boot.jdbc.autoconfigure.JdbcTemplateAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
@@ -47,6 +48,9 @@ import vn.sunvibe.listing.core.domain.repository.RevisionPhotoEntry;
 import vn.sunvibe.listing.core.infrastructure.config.ListingPhotoConfig;
 import vn.sunvibe.listing.core.infrastructure.config.ListingPublicPhotoConfig;
 import vn.sunvibe.listing.core.infrastructure.persistence.adapter.ListingPhotoCopyRepositoryAdapter;
+import vn.sunvibe.listing.core.infrastructure.scheduling.ListingPhotoCopyJob;
+import vn.sunvibe.listing.core.infrastructure.scheduling.ListingPhotoCopyRemovalJob;
+import vn.sunvibe.listing.core.infrastructure.scheduling.ListingPublicPhotoSweepJob;
 import vn.sunvibe.shared.generator.id.IdGenerator;
 
 /**
@@ -212,8 +216,28 @@ class ListingPublicPhotoStartPostgresTest {
 	 */
 	@ImportAutoConfiguration({ DataSourceAutoConfiguration.class, JdbcTemplateAutoConfiguration.class,
 			FlywayAutoConfiguration.class })
-	@Import({ ListingPhotoConfig.class, ListingPublicPhotoConfig.class, ListingPhotoCopyRepositoryAdapter.class })
+	@Import({ ListingPhotoConfig.class, ListingPublicPhotoConfig.class, ListingPhotoCopyRepositoryAdapter.class,
+			UnusedJobs.class })
 	static class SmallStart {
+	}
+
+	/** The jobs of the public store's loops, which are registered only with a store. */
+	static class UnusedJobs {
+
+		@Bean
+		ListingPhotoCopyJob listingPhotoCopyJob() {
+			return new ListingPhotoCopyJob(null);
+		}
+
+		@Bean
+		ListingPhotoCopyRemovalJob listingPhotoCopyRemovalJob() {
+			return new ListingPhotoCopyRemovalJob(null);
+		}
+
+		@Bean
+		ListingPublicPhotoSweepJob listingPublicPhotoSweepJob() {
+			return new ListingPublicPhotoSweepJob(null);
+		}
 	}
 
 	/** The same on an empty database of its own, which its Flyway run migrates. */

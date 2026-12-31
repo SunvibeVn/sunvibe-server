@@ -12,6 +12,9 @@ import vn.sunvibe.listing.core.domain.policy.photo.PhotoCopyPolicy;
 import vn.sunvibe.listing.core.domain.repository.ListingPhotoCopyDomainRepository;
 import vn.sunvibe.listing.core.infrastructure.media.PhotoVariantReadAdapter;
 import vn.sunvibe.listing.core.infrastructure.media.PublicPhotoStoreAdapter;
+import vn.sunvibe.listing.core.infrastructure.scheduling.ListingPhotoCopyJob;
+import vn.sunvibe.listing.core.infrastructure.scheduling.ListingPhotoCopyRemovalJob;
+import vn.sunvibe.listing.core.infrastructure.scheduling.ListingPublicPhotoSweepJob;
 import vn.sunvibe.media.store.LocalMediaObjectStore;
 import vn.sunvibe.media.store.LocalPublicMediaObjectStore;
 import vn.sunvibe.media.store.S3ClientSettings;
@@ -24,6 +27,7 @@ import vn.sunvibe.shared.time.AppClock;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -153,6 +157,16 @@ public class ListingPublicPhotoConfig {
     @Bean
     PublicPhotoSweepTimes publicPhotoSweepTimes() {
         return new PublicPhotoSweepTimes(AppClock.currentUTC());
+    }
+
+    @Bean
+    ListingPublicPhotoScheduling listingPublicPhotoScheduling(
+            PhotoPublicationSettings settings,
+            @Value("${app.listing.public-media.worker.poll:5s}") Duration poll,
+            @Value("${app.listing.public-media.sweep.start-delay:2m}") Duration sweepStartDelay,
+            @Value("${app.listing.public-media.sweep.interval:1h}") Duration sweepInterval,
+            ListingPhotoCopyJob copy, ListingPhotoCopyRemovalJob removal, ListingPublicPhotoSweepJob sweep) {
+        return new ListingPublicPhotoScheduling(settings, poll, sweepStartDelay, sweepInterval, copy, removal, sweep);
     }
 
     /** Every refusal but the one that asks the database, in the order of spec 5.10. */
