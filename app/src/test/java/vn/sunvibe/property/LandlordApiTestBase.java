@@ -291,7 +291,31 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 		paths.put("paper-check", (caller, leadId, proofId) -> accept(caller, leadId, meeting(proofId, 99, 99)));
 		paths.put("paper-check/refusal", (caller, leadId, proofId) -> refusePaper(caller, leadId, refusal(proofId, "OTHER", 99)));
 		paths.put("paper-check/cancellation", (caller, leadId, proofId) -> cancelPaper(caller, leadId, cancellation(proofId, 99, 99)));
+		// It has no version; without an account on the lead there is nothing to answer about
+		paths.put("paper-check/old-confirmations", (caller, leadId, proofId) -> answerOldConfirmations(caller, leadId,
+				oldConfirmations(proofId, "AGREED")));
 		return paths;
+	}
+
+	/** The landlord of this evidence, met right now, says this about the accounts that once confirmed the lead, as a whole body. */
+	static Map<String, Object> oldConfirmations(String proofId, String answer) {
+		boolean asked = !"IN_DOUBT".equals(answer);
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("proofId", proofId);
+		body.put("answer", answer);
+		body.put("confirmedBy", "NOT_KNOWN");
+		if (asked) {
+			body.put("method", "IN_PERSON");
+			body.put("contactedAt", Instant.now().toString());
+		}
+		body.put("leadSentBy", asked ? "LANDLORD" : "NOT_ASKED");
+		body.put("questionVersion", "old-confirmations-2027-01");
+		body.put("basis", "Asked who had confirmed before");
+		return body;
+	}
+
+	Result answerOldConfirmations(TestUser caller, String leadId, Map<String, Object> body) throws Exception {
+		return api.post(caller, base(leadId) + "/paper-check/old-confirmations", body);
 	}
 
 	// ==================== a correction and the contact ====================

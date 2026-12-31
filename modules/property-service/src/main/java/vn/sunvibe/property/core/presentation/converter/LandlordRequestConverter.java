@@ -9,6 +9,7 @@ import vn.sunvibe.property.core.application.command.LandlordEvidenceCommand;
 import vn.sunvibe.property.core.application.command.LandlordLeadPhoneCommand;
 import vn.sunvibe.property.core.application.command.LandlordPhoneReleaseCommand;
 import vn.sunvibe.property.core.application.command.LandlordWithdrawalCommand;
+import vn.sunvibe.property.core.application.command.OldConfirmationAnswerCommand;
 import vn.sunvibe.property.core.application.command.PaperCancellationCommand;
 import vn.sunvibe.property.core.application.command.PaperCheckCommand;
 import vn.sunvibe.property.core.application.command.PaperRefusalCommand;
@@ -21,6 +22,7 @@ import vn.sunvibe.property.core.presentation.dto.request.landlord.LandlordEviden
 import vn.sunvibe.property.core.presentation.dto.request.landlord.LandlordLeadPhoneRequest;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.LandlordPhoneReleaseRequest;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.LandlordWithdrawalRequest;
+import vn.sunvibe.property.core.presentation.dto.request.landlord.OldConfirmationAnswerRequest;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.PaperCheckCancellationRequest;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.PaperCheckRefusalRequest;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.PaperCheckRequest;
@@ -73,6 +75,12 @@ public class LandlordRequestConverter {
     public PaperCancellationCommand toCommand(PaperCheckCancellationRequest request) {
         return new PaperCancellationCommand(request.proofId(), request.landlordVersion(), request.basis(),
                 request.expectedVersion());
+    }
+
+    public OldConfirmationAnswerCommand toCommand(OldConfirmationAnswerRequest request) {
+        return new OldConfirmationAnswerCommand(request.proofId(), request.answer(), request.confirmedBy(), request.method(),
+                request.contactedAt(), request.numbersUsed(), request.leadSentBy().name(), request.questionVersion(),
+                request.basis());
     }
 
     public LandlordWithdrawalCommand toCommand(LandlordWithdrawalRequest request) {

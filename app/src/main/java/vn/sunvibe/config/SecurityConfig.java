@@ -224,7 +224,8 @@ public class SecurityConfig {
                         // The same for what a checker says about a landlord and for what a manager corrects; only these two
                         // roles do either (its spec 5.1)
                         .requestMatchers(HttpMethod.POST, PAPER_CHECK_PATH, PAPER_CHECK_PATH + "/refusal",
-                                PAPER_CHECK_PATH + "/cancellation", CASE_OWNER_ANSWERS_PATH,
+                                PAPER_CHECK_PATH + "/cancellation", PAPER_CHECK_PATH + "/old-confirmations",
+                                CASE_OWNER_ANSWERS_PATH,
                                 LANDLORD_EVIDENCE_PATH + "/corrections", LANDLORD_PATH + "/phone-release",
                                 LANDLORD_PATH + "/lead-phone-restoration", LANDLORD_PATH + "/contact-check")
                         .hasAnyRole(RoleName.SALES_MANAGER.name(), RoleName.ADMIN.name())

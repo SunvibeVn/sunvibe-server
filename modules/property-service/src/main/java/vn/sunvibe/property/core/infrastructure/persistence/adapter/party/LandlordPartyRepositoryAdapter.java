@@ -47,6 +47,7 @@ public class LandlordPartyRepositoryAdapter implements LandlordPartyDomainReposi
     /** A check that was refused or cancelled counts too: what the landlord said about the sender stays said. */
     private static final String LEAD_PHONE_MARKS = """
             select l.id, exists (select 1 from inventory_owner_proofs p where p.lead_id = l.id and p.lead_sent_by = 'STAFF')
+                or exists (select 1 from inventory_old_confirmation_answers a where a.lead_id = l.id and a.lead_sent_by = 'STAFF')
                 or exists (select 1 from landlord_party_history h
                     where h.lead_id = l.id and (h.lead_sent_by = 'STAFF' or h.type = 'LEAD_SENT_BY_STAFF')) as staff_sent_lead,
                 exists (select 1 from landlord_party_history d

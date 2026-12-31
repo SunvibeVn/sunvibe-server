@@ -2,6 +2,10 @@ package vn.sunvibe.property.core.application.usecase.intake;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
+import vn.sunvibe.property.core.domain.model.intake.ConfirmationHolder;
+import vn.sunvibe.property.core.domain.model.intake.OldConfirmationReply;
+import vn.sunvibe.property.core.domain.model.party.CheckMethod;
+import vn.sunvibe.property.core.domain.model.party.CheckNumber;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -89,7 +93,10 @@ public record PaperCheckContext(
         @Schema(description = "When the own phone of a lead was let count again for this landlord") PhoneNotes phoneRestorations,
         @Schema(nullable = true, description = "Null when recheckOnly") Signals signals,
         @Schema(nullable = true, description = "The earlier refusals on this lead. Null when recheckOnly, whether or not there are"
-                + " any") List<Refusal> refusals) {
+                + " any") List<Refusal> refusals,
+        @Schema(nullable = true, description = "What accounts that once confirmed this lead can still do, and what the landlord said"
+                + " about them. Null when recheckOnly, and for a caller who may not check the lead's latest evidence on paper")
+        AccountConfirmations accountConfirmations) {
 
     /** Lombok fills it; it prints nothing either. */
     public static class PaperCheckContextBuilder {
@@ -227,6 +234,51 @@ public record PaperCheckContext(
         @Override
         public String toString() {
             return "Refusal[]";
+        }
+    }
+
+    /** What a checker asks the landlord about the accounts that once confirmed the lead; it names none and does not count them. */
+    @Schema(name = "PaperCheckAccountConfirmations")
+    public record AccountConfirmations(
+            @Schema(description = "The version of the questions to ask; an answer sends it back") String questionVersion,
+            @Schema(description = "True: an account that confirmed this lead can still stop it") boolean canStop,
+            @Schema(description = "True: AGREED can be stored with the evidence shown, after a call or a meeting that is enough."
+                    + " NOT_AGREED and IN_DOUBT can be whenever canStop is true or an answer holds") boolean endable,
+            @Schema(description = "True: a manager had checked such an account, so AGREED needs a meeting") boolean managerChecked,
+            @Schema(nullable = true, description = "The call or the meeting for AGREED has to come after this time; null when there is"
+                    + " none")
+            Instant callAfter,
+            @Schema(nullable = true, description = "When an account last tried to stop the lead while an AGREED held, whatever was"
+                    + " answered later; null when none ever did")
+            Instant lastTriedInVain,
+            @Schema(description = "How many answers there are") long total,
+            @Schema(description = "The latest 50 of them, the latest first") List<AccountAnswer> answers) {
+
+        @Override
+        public String toString() {
+            return "AccountConfirmations[]";
+        }
+    }
+
+    /** One answer of the landlord about those accounts. */
+    @Schema(name = "PaperCheckAccountAnswer")
+    public record AccountAnswer(
+            Instant recordedAt,
+            @Schema(nullable = true, description = "The name of who recorded it") String recordedBy,
+            OldConfirmationReply answer,
+            @Schema(description = "Whose account it was, by the landlord's word") ConfirmationHolder confirmedBy,
+            @Schema(nullable = true, description = "Null for IN_DOUBT") Instant contactedAt,
+            @Schema(nullable = true, description = "Null for IN_DOUBT") CheckMethod method,
+            @Schema(description = "The numbers called; empty without a call") List<CheckNumber> numbersUsed,
+            @Schema(description = "Who sent the lead by the landlord's word",
+                    allowableValues = {"LANDLORD", "OTHER_NOT_STAFF", "STAFF", "NOT_ASKED"}) String leadSentBy,
+            String basis,
+            @Schema(description = "True: an AGREED that still ends what those accounts can do. A NOT_AGREED or an IN_DOUBT never does")
+            boolean holds) {
+
+        @Override
+        public String toString() {
+            return "AccountAnswer[]";
         }
     }
 

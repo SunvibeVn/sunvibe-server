@@ -335,7 +335,7 @@ class PaperCheckContextApiPostgresTest extends LandlordApiTestBase {
 	static final Set<String> OF_THE_CHECK = Set.of("gateReady", "stopped", "earliestContactAfter", "latestStopOnAnyHome",
 			"accountWithdrawnAt", "withdrawals", "landlordStoppedBefore", "countingRefusalUsed", "boundByAnswer", "recordedAt",
 			"typedName", "typedPhone", "nameDiffers", "phoneDiffers", "recordInUse", "nameAfterCheck", "leadPhoneUsable",
-			"leadPhoneReason", "returnAfterWithdrawal", "signals", "refusals", "correction");
+			"leadPhoneReason", "returnAfterWithdrawal", "signals", "refusals", "correction", "accountConfirmations");
 
 	/** A lead whose evidence of a landlord of its own was accepted an hour ago. */
 	private record Landlord(String leadId, String record, String proofId, String phone) {

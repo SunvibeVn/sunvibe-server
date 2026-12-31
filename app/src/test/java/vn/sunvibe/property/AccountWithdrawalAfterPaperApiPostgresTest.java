@@ -20,12 +20,14 @@ import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
 import vn.sunvibe.property.core.application.usecase.intake.InventoryIntakeReadinessUseCase;
+import vn.sunvibe.property.core.application.usecase.intake.OwnerConfirmationUseCase;
 import vn.sunvibe.property.core.application.usecase.intake.UnitIntakeUseCase;
 import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 import vn.sunvibe.survey.PassedRevisionFixture.Passed;
@@ -36,6 +38,7 @@ import vn.sunvibe.survey.SurveyApiTestSupport;
  * moves the time a call has to come after, for the acceptance, the completion and the restoration, and stops the lead's result.
  * Needs Docker.
  */
+@Import(StatementCounter.Config.class)
 class AccountWithdrawalAfterPaperApiPostgresTest extends LandlordApiTestBase {
 
 	private static final String NAME = "Nguyễn Thị Rút Lời";
@@ -46,6 +49,12 @@ class AccountWithdrawalAfterPaperApiPostgresTest extends LandlordApiTestBase {
 
 	@Autowired
 	private UnitIntakeUseCase unitIntakes;
+
+	@Autowired
+	private OwnerConfirmationUseCase confirmations;
+
+	@Autowired
+	private StatementCounter counter;
 
 	@Override
 	String phonePrefix() {
@@ -161,6 +170,20 @@ class AccountWithdrawalAfterPaperApiPostgresTest extends LandlordApiTestBase {
 	}
 
 	// ==================== what the account's word writes ====================
+
+	/** Pin: whoever withdraws on a lead that never went to paper pays for no read about paper. */
+	@Test
+	void withdraw_noPaper_statementCounts() throws Exception {
+		Passed passed = house(unique("Counts No Paper"));
+		TestUser account = owner();
+		Issued issued = onAccountPath(() -> proved(passed, account));
+
+		String password = passwordOf(account);
+		long statements = counter.count(() -> confirmations.withdraw(account.userId(), issued.requestId(), password));
+
+		assertEquals("DRAFT", intakeRow(passed.leadId()).get("status"));
+		assertEquals(53, statements);
+	}
 
 	@Test
 	void withdraw_afterPaper_movesTheStop() throws Exception {

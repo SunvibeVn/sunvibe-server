@@ -179,7 +179,7 @@ class InventoryIntakeRepositoryPostgresTest {
 			trail.recordEvent(intake.getId(), actor, "SELECTION", NOW);
 			trail.recordAccess(actor, lead, intake.getId(), null, "BLOCK_READ", NOW);
 		});
-		assertEquals(Set.of(actor), tx(() -> trail.actorsOfLead(lead)));
+		assertEquals(Set.of(actor, proof.getUserId()), tx(() -> trail.actorsOfLead(lead)));
 		assertEquals(1, jdbc.queryForObject("select count(*) from inventory_access_logs where lead_id = ?", Integer.class,
 				lead));
 	}

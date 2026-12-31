@@ -12,6 +12,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 
 import org.junit.jupiter.api.Test;
 
@@ -20,6 +21,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 import vn.sunvibe.property.core.domain.model.intake.CaseOutcome;
 import vn.sunvibe.property.core.domain.model.intake.CaseSignal;
+import vn.sunvibe.property.core.domain.model.intake.ConfirmationHolder;
+import vn.sunvibe.property.core.domain.model.intake.OldConfirmationReply;
 import vn.sunvibe.property.core.domain.model.intake.OwnerAnswer;
 import vn.sunvibe.property.core.domain.model.intake.OwnerPath;
 import vn.sunvibe.property.core.domain.model.intake.PaperDocumentType;
@@ -170,6 +173,25 @@ class IntakeContractTest {
 		assertEquals(names(LandlordPartyState.values()), values(schema("LandlordManaged").path("recordState")));
 	}
 
+	/** What a checker sends about old confirmations and reads of them again; nobody's id is among it. */
+	@Test
+	void oldConfirmations_enumsAndFields() throws IOException {
+		List<String> senders = new ArrayList<>(names(LeadSender.values()));
+		senders.add("NOT_ASKED");
+		for (String name : List.of("OldConfirmationAnswerRequest", "PaperCheckAccountAnswer")) {
+			JsonNode answer = schema(name);
+			assertEquals(names(OldConfirmationReply.values()), values(answer.path("answer")), name);
+			assertEquals(names(ConfirmationHolder.values()), values(answer.path("confirmedBy")), name);
+			assertEquals(names(CheckMethod.values()), values(answer.path("method")), name);
+			assertEquals(names(CheckNumber.values()), values(answer.path("numbersUsed").path("items")), name);
+			assertEquals(senders, values(answer.path("leadSentBy")), name);
+		}
+		Set<String> fields = new TreeSet<>();
+		schema("PaperCheckAccountConfirmations").properties().forEach(field -> fields.add(field.getKey()));
+		assertEquals(Set.of("questionVersion", "canStop", "endable", "managerChecked", "callAfter", "lastTriedInVain", "total",
+				"answers"), fields);
+	}
+
 	/** The checker's screen says why the lead's phone may not be called, so it needs every reason, in the order of the policy. */
 	@Test
 	void leadPhoneReason_sameAsTheEnum() throws IOException {
@@ -202,13 +224,14 @@ class IntakeContractTest {
 		JsonNode accept = paths.path(intake + "/paper-check").path("post").path("responses");
 		JsonNode refuse = paths.path(intake + "/paper-check/refusal").path("post").path("responses");
 		JsonNode cancel = paths.path(intake + "/paper-check/cancellation").path("post").path("responses");
-		for (JsonNode responses : List.of(evidence, read, context, accept, refuse, cancel)) {
+		JsonNode answer = paths.path(intake + "/paper-check/old-confirmations").path("post").path("responses");
+		for (JsonNode responses : List.of(evidence, read, context, accept, refuse, cancel, answer)) {
 			for (String status : List.of("401", "403", "404")) {
 				assertEquals("#/components/schemas/ErrorResponse",
 						responses.path(status).path("content").path("*/*").path("schema").path("$ref").asString(), status);
 			}
 		}
-		for (JsonNode responses : List.of(context, accept, refuse, cancel)) {
+		for (JsonNode responses : List.of(context, accept, refuse, cancel, answer)) {
 			assertCodes(responses, "403", "OWNER_CHECK_NOT_ALLOWED");
 			assertCodes(responses, "409", "OWNER_PATH_CLOSED", "INTAKE_STATE");
 		}
@@ -220,6 +243,9 @@ class IntakeContractTest {
 		assertCodes(cancel, "400", "VALIDATION_FAILED");
 		assertCodes(cancel, "403", "CASE_NOT_ALLOWED");
 		assertCodes(cancel, "409", "CONCURRENT_MODIFICATION");
+		assertCodes(answer, "400", "VALIDATION_FAILED", "PAPER_CHECK_INCOMPLETE");
+		assertCodes(answer, "403", "CASE_NOT_ALLOWED");
+		assertCodes(answer, "409", "CONCURRENT_MODIFICATION");
 		JsonNode correct = paths.path(LANDLORD + "-evidence/corrections").path("post").path("responses");
 		assertCodes(correct, "400", "VALIDATION_FAILED");
 		assertCodes(correct, "409", "INTAKE_STATE", "INTAKE_GATE_FAILED", "CONCURRENT_MODIFICATION", "LANDLORD_RECHECK_PENDING");
@@ -395,7 +421,7 @@ class IntakeContractTest {
 				assertTrue(refusal.contains("MALFORMED_REQUEST"), operation.getKey() + " " + path.getKey() + ": " + refusal);
 			}
 		}
-		assertEquals(27, bodies);
+		assertEquals(28, bodies);
 	}
 
 	/** An example of a person is the invented number, or none. */

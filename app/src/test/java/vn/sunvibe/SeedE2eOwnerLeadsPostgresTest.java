@@ -849,6 +849,8 @@ class SeedE2eOwnerLeadsPostgresTest {
 	}
 
 	private void deletePaperRows() {
+		jdbc.update("DELETE FROM inventory_old_confirmation_answers WHERE proof_id IN (SELECT id FROM inventory_owner_proofs"
+				+ " WHERE party_id IN (?, ?))", RECORD, FOREIGN_RECORD);
 		jdbc.update("DELETE FROM inventory_owner_withdrawals WHERE lead_id = ? OR lead_id LIKE '01JE2EHEAD%'", FOREIGN_LEAD);
 		jdbc.update("DELETE FROM inventory_owner_proofs WHERE party_id IN (?, ?)", RECORD, FOREIGN_RECORD);
 		jdbc.update("DELETE FROM inventory_intakes WHERE id = ? OR lead_id LIKE '01JE2EHEAD%'", FOREIGN_INTAKE);
@@ -871,13 +873,17 @@ class SeedE2eOwnerLeadsPostgresTest {
 			jdbc.update("INSERT INTO inventory_owner_withdrawals (id, intake_id, lead_id, told_on, channel, informant,"
 					+ " recorded_by_user_id, recorded_at) VALUES (99000000000017, ?, ?, DATE '2026-12-24', 'PHONE_CALL', 'LANDLORD', ?, ?)",
 					intake, l15, SALE_ID, Timestamp.from(Instant.now()));
+			jdbc.update("INSERT INTO inventory_old_confirmation_answers (id, lead_id, proof_id, answer, confirmed_by, lead_sent_by,"
+					+ " question_version, basis, recorded_by_user_id, recorded_at) VALUES (99000000000018, ?,"
+					+ " '01JE2EPAPERPROOF0000000015', 'IN_DOUBT', 'NOT_KNOWN', 'NOT_ASKED', 'old-confirmations-2026-12', 'Not sure', ?, ?)",
+					l15, SALE_ID, Timestamp.from(Instant.now()));
 
 			ExecResult again = runLeads("local");
 
 			assertEquals(0, again.getExitCode(), "re-run after a paper intake failed: " + again.getStderr());
 			assertEquals(SEEDED, printedCounts(again));
 			for (String table : List.of("inventory_intakes", "inventory_owner_proofs", "inventory_owner_withdrawals",
-					"landlord_party_history")) {
+					"inventory_old_confirmation_answers", "landlord_party_history")) {
 				assertEquals(0, count("SELECT count(*) FROM " + table + " WHERE lead_id = '" + l15 + "'"), table);
 			}
 			assertEquals(0, count("SELECT count(*) FROM landlord_parties WHERE id IN ('" + RECORD + "', '" + FOREIGN_RECORD + "')"));

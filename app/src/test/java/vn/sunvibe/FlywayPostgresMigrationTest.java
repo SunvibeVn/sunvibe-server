@@ -74,6 +74,10 @@ class FlywayPostgresMigrationTest {
 			"V202612301000__add_brokerage_agreement_owner_party.sql",
 			"V202612301001__validate_brokerage_agreement_owner_party.sql");
 
+	/** Checked apart from the list for the same reason. */
+	private static final String OLD_CONFIRMATION_ANSWERS_MIGRATION =
+			"V202612301900__create_inventory_old_confirmation_answers.sql";
+
 	@Autowired
 	private JdbcTemplate jdbc;
 
@@ -92,6 +96,7 @@ class FlywayPostgresMigrationTest {
 		LANDLORD_END_MIGRATIONS.forEach(script -> assertTrue(applied.remove(script), "not applied: " + script));
 		AGREEMENT_OWNER_PARTY_MIGRATIONS
 				.forEach(script -> assertTrue(applied.remove(script), "not applied: " + script));
+		assertTrue(applied.remove(OLD_CONFIRMATION_ANSWERS_MIGRATION), "not applied: " + OLD_CONFIRMATION_ANSWERS_MIGRATION);
 
 		assertEquals(
 				List.of("V202610150220__create_permission_tables.sql", "V202610150221__create_property_tables.sql",
