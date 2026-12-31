@@ -411,6 +411,39 @@ app:
       # the database does not know as checked (SV-396). Only for an operator who knows that those rows are lost for good:
       # scripts/ops/README.md section E1. A copy deleted is gone. Empty for no such time.
       delete-orphans-until: ""
+    public-media:
+      # The public copies of shown listing photos (listing-publish E06-S14 spec 5.10; ADR-013). Publication is off and there
+      # is no store unless the environment says so; opening it is the owner's act. Off means that no photo is shown: every
+      # copy is removed, and the removals, the sweep and their alerts run wherever a store is configured. ListingPublicPhotoConfig
+      # and ListingImageHostConfig check these at start-up: a local store and plain http only in dev, test and lan, and no
+      # bucket, access key or folder shared with the private photos of app.listing.media and app.survey.media. Without a store
+      # the start-up stops while a copy is still on record.
+      publication-enabled: ${LISTING_PUBLIC_MEDIA_PUBLICATION_ENABLED:false}
+      # none, local or s3
+      store: ${LISTING_PUBLIC_MEDIA_STORE:none}
+      local:
+        root: ${LISTING_PUBLIC_MEDIA_LOCAL_ROOT:}
+      s3:
+        endpoint: ${LISTING_PUBLIC_MEDIA_S3_ENDPOINT:}
+        bucket: ${LISTING_PUBLIC_MEDIA_S3_BUCKET:}
+        region: auto
+        # ADR-002: a token for the public bucket alone, only from env vars; empty while the store is none
+        access-key-id: ${LISTING_PUBLIC_MEDIA_S3_ACCESS_KEY_ID:}
+        secret-access-key: ${LISTING_PUBLIC_MEDIA_S3_SECRET_ACCESS_KEY:}
+      # The image domain, an origin without a slash after it; with the local store the address its small server listens on
+      base-url: ${LISTING_PUBLIC_MEDIA_BASE_URL:}
+      cloudflare:
+        # The zone of the image domain and a token that may only purge it; needed with s3
+        zone-id: ${LISTING_PUBLIC_MEDIA_ZONE_ID:}
+        purge-token: ${LISTING_PUBLIC_MEDIA_PURGE_TOKEN:}
+        api-url: https://api.cloudflare.com/client/v4
+      worker:
+        # How long a loop of the copies and of their removal waits between two looks for work
+        poll: 5s
+      sweep:
+        # The sweep deletes what lies in the public store and no record explains
+        start-delay: 2m
+        interval: 1h
   survey:
     command:
       # How many of the commands a person presses may be in progress at the same time for each user (SV-473), then 429;

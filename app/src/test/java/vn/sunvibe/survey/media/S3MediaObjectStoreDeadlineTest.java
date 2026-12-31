@@ -25,6 +25,9 @@ import org.junit.jupiter.api.function.Executable;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
+import vn.sunvibe.listing.core.application.shared.external.media.PhotoStoreUnavailableException;
+import vn.sunvibe.listing.core.infrastructure.media.PhotoVariantReadAdapter;
+import vn.sunvibe.media.common.VariantKind;
 import vn.sunvibe.media.store.MediaObjectStore.Bucket;
 import vn.sunvibe.media.store.S3ClientSettings;
 import vn.sunvibe.media.store.S3MediaObjectStore;
@@ -82,6 +85,19 @@ class S3MediaObjectStoreDeadlineTest {
 		}
 	}
 
+	/** The body is read after the call has answered, so the reader ends it itself, by the abort: a close would read on. */
+	@Test
+	void privateReader_bodyDrips_abortedAtTheDeadline() {
+		answer(this::drip);
+		Duration deadline = Duration.ofSeconds(1);
+		try (PhotoVariantReadAdapter reader = new PhotoVariantReadAdapter(
+				S3MediaObjectStore.createWithDeadline(settings("sv-quarantine"), deadline), deadline)) {
+
+			assertEndsInTime(PhotoStoreUnavailableException.class,
+					() -> reader.read("01PHQT00000000000000000001", 1, VariantKind.PREVIEW, DRIPPED_BYTES));
+		}
+	}
+
 	/** E06S14-P7: one request deletes a set of keys, so an answer of 200 can still hold a key that stayed. */
 	@Test
 	void publicStore_deleteAnswersOneErrorEntry_unavailable() {
@@ -103,8 +119,12 @@ class S3MediaObjectStoreDeadlineTest {
 	}
 
 	private static StoreUnavailableException assertEndsInTime(Executable call) {
+		return assertEndsInTime(StoreUnavailableException.class, call);
+	}
+
+	private static <T extends Exception> T assertEndsInTime(Class<T> failure, Executable call) {
 		long start = System.nanoTime();
-		StoreUnavailableException ended = assertThrows(StoreUnavailableException.class, call);
+		T ended = assertThrows(failure, call);
 		Duration took = Duration.ofNanos(System.nanoTime() - start);
 		assertTrue(took.compareTo(BOUND) < 0, "ended after " + took);
 		return ended;
