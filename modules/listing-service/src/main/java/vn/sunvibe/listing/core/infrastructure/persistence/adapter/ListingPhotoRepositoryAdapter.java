@@ -16,6 +16,7 @@ import vn.sunvibe.listing.core.domain.model.photo.ListingPhotoVariant;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoArrangement;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoRejectionReason;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoStatus;
+import vn.sunvibe.listing.core.domain.model.photo.SpaceLabel;
 import vn.sunvibe.listing.core.domain.repository.ListingPhotoDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.RevisionPhotoEntry;
 import vn.sunvibe.listing.core.infrastructure.persistence.entity.ListingPhotoEntity;
@@ -27,9 +28,11 @@ import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingHist
 import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingPhotoJpaRepository;
 import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingPhotoVariantJpaRepository;
 import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingRevisionPhotoJpaRepository;
+import vn.sunvibe.listing.core.infrastructure.persistence.support.ListingPhotoCopySql;
 
 import java.sql.Types;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -307,6 +310,15 @@ public class ListingPhotoRepositoryAdapter implements ListingPhotoDomainReposito
     @Override
     public Set<StoredVariant> findVariantKeysOf(Collection<String> photoIds) {
         return photoIds.isEmpty() ? Set.of() : Set.copyOf(variants.findKeysOf(photoIds));
+    }
+
+    @Override
+    public List<ReadyPhoto> findReadyPhotos(String listingId, int revisionNo) {
+        return jdbc.query(ListingPhotoCopySql.READY_PHOTOS + " ORDER BY place",
+                new MapSqlParameterSource("listingId", listingId).addValue("revisionNo", revisionNo),
+                (row, number) -> new ReadyPhoto(row.getString("photo_id"), row.getInt("place"), row.getBoolean("is_cover"),
+                        SpaceLabel.valueOf(row.getString("space_label")), row.getString("caption"),
+                        row.getObject("captured_on", LocalDate.class), row.getBoolean("marked")));
     }
 
     private void writeHistory(String listingId, ListingHistoryEntry entry) {

@@ -170,6 +170,12 @@ public interface ListingPhotoDomainRepository {
     /** The processed copies recorded for these photos. */
     Set<StoredVariant> findVariantKeysOf(Collection<String> photoIds);
 
+    /**
+     * The READY photos of the revision that were not removed from it, in the Sale's order, each with its place among them
+     * and with whether it is marked (listing-publish E06-S14 spec 5.3). A photo whose file never came has no place.
+     */
+    List<ReadyPhoto> findReadyPhotos(String listingId, int revisionNo);
+
     /** A photo of a revision with its membership. */
     record Member(RevisionPhotoEntry entry, ListingPhoto photo) {
     }

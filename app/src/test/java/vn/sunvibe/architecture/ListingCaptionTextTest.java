@@ -26,6 +26,7 @@ import vn.sunvibe.listing.core.domain.model.photo.DraftPhotos;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoStatus;
 import vn.sunvibe.listing.core.domain.model.photo.ShownPhoto;
 import vn.sunvibe.listing.core.domain.model.photo.SpaceLabel;
+import vn.sunvibe.listing.core.domain.repository.ListingPhotoCopyDomainRepository.PublicPhotoRow;
 import vn.sunvibe.listing.core.domain.repository.ListingPhotoDomainRepository.ReadyPhoto;
 import vn.sunvibe.listing.core.presentation.dto.request.ListingPhotoCreateRequest;
 import vn.sunvibe.listing.core.presentation.dto.response.ListingPhotoItemResponse;
@@ -51,7 +52,8 @@ class ListingCaptionTextTest {
 			new ListingPhotoItemResponse(ID, "READY", "BEDROOM", CAPTION, DAY, ID, null, AT, null, 1L, null, false, true),
 			new ListingPhotoCreateRequest(ID, ID, "2026-12-21", "BEDROOM", CAPTION, true, true, true, 1L, "a".repeat(64)),
 			new ShownPhoto(ID, SpaceLabel.BEDROOM, true, CAPTION, DAY),
-			new ReadyPhoto(ID, 1, true, SpaceLabel.BEDROOM, CAPTION, DAY, false));
+			new ReadyPhoto(ID, 1, true, SpaceLabel.BEDROOM, CAPTION, DAY, false),
+			new PublicPhotoRow(ID, 1, true, SpaceLabel.BEDROOM, CAPTION, DAY, 1_600, 1_200, 400, 300));
 
 	@Test
 	void toString_everyRecordWithCaption_captionNotInIt() {
