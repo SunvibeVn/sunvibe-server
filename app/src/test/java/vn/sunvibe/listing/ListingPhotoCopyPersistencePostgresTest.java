@@ -41,14 +41,29 @@ import org.springframework.transaction.support.TransactionTemplate;
 import vn.sunvibe.EmptyTablePlan;
 import vn.sunvibe.PostgresContainerConfig;
 import vn.sunvibe.listing.core.application.shared.PhotoObjectKeys;
+import vn.sunvibe.listing.core.domain.model.listing.DisplayConditions;
+import vn.sunvibe.listing.core.domain.model.listing.DisplayReason;
+import vn.sunvibe.listing.core.domain.model.listing.FreshnessChannel;
+import vn.sunvibe.listing.core.domain.model.listing.FreshnessOutcome;
+import vn.sunvibe.listing.core.domain.model.listing.FreshnessRecord;
+import vn.sunvibe.listing.core.domain.model.listing.FreshnessSummary;
+import vn.sunvibe.listing.core.domain.model.listing.Listing;
 import vn.sunvibe.listing.core.domain.model.listing.ListingCode;
+import vn.sunvibe.listing.core.domain.model.listing.ListingHistoryAction;
+import vn.sunvibe.listing.core.domain.model.listing.ListingHistoryEntry;
+import vn.sunvibe.listing.core.domain.model.listing.ListingState;
+import vn.sunvibe.listing.core.domain.model.listing.PauseReasonGroup;
 import vn.sunvibe.listing.core.domain.model.listing.PublicFingerprint;
+import vn.sunvibe.listing.core.domain.model.listing.PutLiveMoment;
+import vn.sunvibe.listing.core.domain.model.listing.StopNote;
+import vn.sunvibe.listing.core.domain.model.listing.UnitAvailability;
 import vn.sunvibe.listing.core.domain.model.photo.ListingPhoto;
 import vn.sunvibe.listing.core.domain.model.photo.ListingPhotoVariant;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoCopy;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoCopyErrorCode;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoCopyState;
 import vn.sunvibe.listing.core.domain.model.photo.SpaceLabel;
+import vn.sunvibe.listing.core.domain.policy.listing.FreshnessPolicy;
 import vn.sunvibe.listing.core.domain.repository.ListingDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.ListingPhotoCopyDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.ListingPhotoCopyDomainRepository.PublicPhotoRow;
@@ -113,6 +128,9 @@ class ListingPhotoCopyPersistencePostgresTest {
 	void deleteRows() {
 		deleteCopies();
 		for (String id : created) {
+			jdbc.update("DELETE FROM listing_freshness_records WHERE listing_id = ?", id);
+			jdbc.update("DELETE FROM listing_pauses WHERE listing_id = ?", id);
+			jdbc.update("DELETE FROM listing_history WHERE listing_id = ?", id);
 			jdbc.update("DELETE FROM listing_revisions WHERE listing_id = ?", id);
 			jdbc.update("DELETE FROM listings WHERE id = ?", id);
 		}
@@ -462,6 +480,149 @@ class ListingPhotoCopyPersistencePostgresTest {
 		assertEquals(0, tx(() -> copies.linkImages(listing, 1, List.of())));
 	}
 
+	/** Spec 5.5: the same copies stay public, with the place and the cover the new revision gives their photos. */
+	@Test
+	void putLiveAgain_liveCopies_linkedWithTheNewPlaceCoverCaption() {
+		String kitchen = ready(listing, SpaceLabel.KITCHEN, "Bếp", 1, true);
+		String bedroom = ready(listing, SpaceLabel.BEDROOM, null, 2, false);
+		String ofKitchen = live(kitchen);
+		String ofBedroom = live(bedroom);
+		publish(ofKitchen, ofBedroom);
+		insertNextRevision();
+		addToNextRevision(bedroom, 1, true);
+		addToNextRevision(kitchen, 2, false);
+
+		putNextRevisionLive();
+
+		assertEquals(List.of(
+						new PublicPhotoRow(ofBedroom, 1, true, SpaceLabel.BEDROOM, null, DAY, 1_600, 1_200, 400, 300),
+						new PublicPhotoRow(ofKitchen, 2, false, SpaceLabel.KITCHEN, "Bếp", DAY, 1_600, 1_200, 400, 300)),
+				tx(() -> copies.findPublicPhotos(listing)));
+	}
+
+	/** Spec 5.5: the photo leaves the answer with the put live; its copy is the convergence's to remove. */
+	@Test
+	void putLiveAgain_photoLeftOut_noImageRowCopyStaysLive() {
+		String leftOut = live(ready(listing, SpaceLabel.KITCHEN, null, 1, true));
+		String kept = ready(listing, SpaceLabel.BEDROOM, null, 2, false);
+		String ofKept = live(kept);
+		publish(leftOut, ofKept);
+		insertNextRevision();
+		addToNextRevision(kept, 1, true);
+
+		putNextRevisionLive();
+
+		assertEquals(Set.of(ofKept), tx(() -> copies.findImageIdsWithRow(listing)));
+		assertEquals("LIVE", row(leftOut).get("state"));
+	}
+
+	/** Spec 3.6: a mark set since the last put live takes the photo out of the public answer here. */
+	@Test
+	void putLiveAgain_markedPhoto_notLinked() {
+		String marked = ready(listing, SpaceLabel.KITCHEN, null, 1, true);
+		String unmarked = ready(listing, SpaceLabel.BEDROOM, null, 2, false);
+		String ofUnmarked = live(unmarked);
+		publish(live(marked), ofUnmarked);
+		insertNextRevision();
+		addToNextRevision(marked, 1, true);
+		addToNextRevision(unmarked, 2, false);
+		assertTrue(tx(() -> photos.bar(marked, ids.generateId(), now)));
+
+		putNextRevisionLive();
+
+		assertEquals(Set.of(ofUnmarked), tx(() -> copies.findImageIdsWithRow(listing)));
+	}
+
+	/**
+	 * A copy being removed never keeps its image row in the code. This one does, because without the row its id would not be
+	 * among those the delete answers, and the condition on the state would go untested.
+	 */
+	@Test
+	void putLiveAgain_copyBeingRemoved_notLinked() {
+		String leaving = ready(listing, SpaceLabel.KITCHEN, null, 1, true);
+		String staying = ready(listing, SpaceLabel.BEDROOM, null, 2, false);
+		String ofLeaving = live(leaving);
+		String ofStaying = live(staying);
+		publish(ofLeaving, ofStaying);
+		assertTrue(tx(() -> copies.beginRemoval(find(ofLeaving), now, null)));
+		assertEquals(Set.of(ofLeaving, ofStaying), tx(() -> copies.findImageIdsWithRow(listing)));
+		insertNextRevision();
+		addToNextRevision(leaving, 1, true);
+		addToNextRevision(staying, 2, false);
+
+		putNextRevisionLive();
+
+		assertEquals(Set.of(ofStaying), tx(() -> copies.findImageIdsWithRow(listing)));
+	}
+
+	/** Spec 5.2: the one rule of the places holds for the rows linked again too. */
+	@Test
+	void putLiveAgain_unreceivedRecordInTheRevision_countsForNoPlace() {
+		String photo = ready(listing, SpaceLabel.BEDROOM, null, 1, true);
+		publish(live(photo));
+		insertNextRevision();
+		addToNextRevision(insert(photo(listing, SpaceLabel.OTHER, null, DAY), null, false), 1, false);
+		addToNextRevision(photo, 2, true);
+
+		putNextRevisionLive();
+
+		assertEquals(List.of(1), tx(() -> copies.findPublicPhotos(listing)).stream().map(PublicPhotoRow::place).toList());
+	}
+
+	/** The other write that puts a revision live: a valid confirmation. */
+	@Test
+	void recordFreshnessWithPutLive_liveCopies_linked() {
+		String photo = ready(listing, SpaceLabel.BEDROOM, null, 1, true);
+		String copy = live(photo);
+		publish(copy);
+		insertNextRevision();
+		addToNextRevision(photo, 3, false);
+		LocalDate today = FreshnessPolicy.today(now);
+
+		tx(() -> {
+			Listing loaded = listings.findForPutLive(listing, 2).orElseThrow();
+			long version = loaded.rowVersion();
+			assertEquals(List.of(), tryPutLive(loaded, PutLiveMoment.VALID_CONFIRMATION));
+			String sale = ids.generateId();
+			listings.recordFreshnessWithPutLive(loaded, version, now, new FreshnessSummary(today, true),
+					new FreshnessRecord(ids.generateId(), listing, version + 1, today, now, sale, FreshnessChannel.CALL,
+							FreshnessOutcome.AVAILABLE, true, true, null),
+					new ListingHistoryEntry(ids.generateId(), ListingHistoryAction.FRESHNESS_RECORDED, null, sale, now));
+			return null;
+		});
+
+		assertEquals(Set.of(copy), tx(() -> copies.findImageIdsWithRow(listing)));
+	}
+
+	/** Spec 5.5: a resumption replaces no row, so it links nothing; the photo gets a new copy instead. */
+	@Test
+	void pauseThenResume_noRowReplaced_nothingLinked() {
+		String copy = live(ready(listing, SpaceLabel.BEDROOM, null, 1, true));
+		publish(copy);
+		fillRevision(1);
+
+		tx(() -> {
+			Listing published = listings.findForPutLive(listing, null).orElseThrow();
+			published.pause(PauseReasonGroup.CONTENT_EDIT, new StopNote("Đang sửa ảnh"), ids.generateId(),
+					ids.generateId(), ids.generateId(), now);
+			listings.update(published);
+			return null;
+		});
+		assertEquals(Set.of(), tx(() -> copies.findImageIdsWithRow(listing)));
+		tx(() -> {
+			Listing paused = listings.findForPutLive(listing, null).orElseThrow();
+			paused.resume(listings.findOpenStops(listing).pauseOrNull(), ids.generateId(), ids.generateId(), now);
+			listings.update(paused);
+			return null;
+		});
+
+		assertAll(
+				() -> assertEquals(1, jdbc.queryForObject(
+						"SELECT count(*) FROM listing_publications WHERE listing_id = ?", Integer.class, listing)),
+				() -> assertEquals(Set.of(), tx(() -> copies.findImageIdsWithRow(listing))),
+				() -> assertEquals("LIVE", row(copy).get("state")));
+	}
+
 	/** Spec 5.6: the public tables do not store the label, so the read takes it from the photo. */
 	@Test
 	void findPublicPhotos_labelReadThroughTheJoin() {
@@ -799,6 +960,57 @@ class ListingPhotoCopyPersistencePostgresTest {
 				+ " 'Phòng trọ mới, sạch sẽ gần chợ Hàn', 'Phòng rộng.', false, false, false, false, false, false, false,"
 				+ " false, false, ?, unit_id, agreement_id, ?, 0 FROM listings WHERE id = ?", Timestamp.from(now),
 				"0".repeat(64), listingId);
+	}
+
+	/** The listing's row of revision 1, showing these copies. */
+	private void publish(String... imageIds) {
+		insertPublication(listing);
+		assertEquals(imageIds.length, tx(() -> copies.linkImages(listing, 1, List.of(imageIds))));
+	}
+
+	/** Revision 2, approved and ready to replace the live revision 1; it holds no photo yet. */
+	private void insertNextRevision() {
+		Timestamp at = Timestamp.from(now);
+		jdbc.update("INSERT INTO listing_revisions (id, listing_id, revision_no, status, created_by, created_at, updated_at)"
+				+ " VALUES (?, ?, 2, 'APPROVED', ?, ?, ?)", ids.generateId(), listing, ids.generateId(), at, at);
+		fillRevision(1);
+		fillRevision(2);
+	}
+
+	/** What a revision needs to go live or to be published again. */
+	private void fillRevision(int revisionNo) {
+		Timestamp at = Timestamp.from(now);
+		assertEquals(1, jdbc.update("UPDATE listing_revisions SET title = 'Phòng trọ mới gần chợ Hải Châu', description = ?,"
+				+ " terms_source = 'IN_EFFECT', terms_captured_at = ?, terms_monthly_rent = 8000000,"
+				+ " terms_deposit_basis = 'MONTHS', terms_deposit_months = 2, terms_minimum_term_months = 6,"
+				+ " terms_payment_period_months = 1, unit_asset_type = 'APARTMENT', unit_bedrooms = 2, unit_bathrooms = 1,"
+				+ " unit_area_sqm = 32.5, submitted_at = ?, submitted_by = ?, fee_names_checked = TRUE"
+				+ " WHERE listing_id = ? AND revision_no = ?", "Mô tả ".repeat(30), at, at, ids.generateId(), listing,
+				revisionNo));
+	}
+
+	private void addToNextRevision(String photo, int position, boolean cover) {
+		jdbc.update("INSERT INTO listing_revision_photos (listing_id, revision_no, photo_id, added_at, position, is_cover)"
+				+ " VALUES (?, 2, ?, ?, ?, ?)", listing, photo, Timestamp.from(now), position, cover);
+	}
+
+	private void putNextRevisionLive() {
+		tx(() -> {
+			Listing loaded = listings.findForPutLive(listing, 2).orElseThrow();
+			assertEquals(List.of(), tryPutLive(loaded, PutLiveMoment.APPROVAL));
+			listings.update(loaded);
+			return null;
+		});
+		assertEquals(1, jdbc.queryForObject("SELECT row_version FROM listing_publications WHERE listing_id = ?",
+				Integer.class, listing), "the publication row was replaced once");
+	}
+
+	/** The try with every display condition holding for revision 2. */
+	private List<DisplayReason> tryPutLive(Listing loaded, PutLiveMoment moment) {
+		DisplayConditions holding = new DisplayConditions(ListingState.PUBLISHED, false, true, List.of(),
+				loaded.revision(2).orElseThrow().termsOrNull(), UnitAvailability.AVAILABLE, false,
+				new FreshnessSummary(FreshnessPolicy.today(now), true));
+		return loaded.tryPutLive(2, holding, moment, null, now, ids.generateId(), ids.generateId());
 	}
 
 	/** The copies first: a photo does not go while its copy is on record. */

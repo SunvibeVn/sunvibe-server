@@ -78,6 +78,7 @@ import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingPubl
 import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingRevisionFeeJpaRepository;
 import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingRevisionJpaRepository;
 import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingRevisionReviewJpaRepository;
+import vn.sunvibe.listing.core.infrastructure.persistence.support.ListingPhotoCopySql;
 
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -128,9 +129,14 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
     /** E06-S6 spec E06S6-D5 step (6): a put live's working set is its target, the approved and the live revision. */
     private static final List<RevisionStatus> PUT_LIVE_STATUSES = List.of(RevisionStatus.APPROVED,
             RevisionStatus.LIVE);
-    /** E06S7-D3: the listing's publication row deleted, its fee rows by the cascade; the row version it held, if any. */
-    private static final String DELETE_PUBLICATION =
-            "DELETE FROM listing_publications WHERE listing_id = ?1 RETURNING row_version";
+    /**
+     * E06S7-D3: the listing's publication row deleted, its fee and image rows by the cascade; the row version it held, if
+     * any, and the image ids it showed (listing-publish E06-S14 spec 5.5), null for none. The inner read sees the
+     * statement's snapshot, so the rows the cascade takes are still in it.
+     */
+    private static final String DELETE_PUBLICATION = "DELETE FROM listing_publications WHERE listing_id = ?1"
+            + " RETURNING row_version, (SELECT string_agg(CAST(image_id AS text), ' ') FROM listing_publication_photos"
+            + " WHERE listing_id = ?1)";
     /**
      * listing-detail E07-S4 spec E07S4-D7: the last public change moved forward only, an empty one counted from the put
      * live; no other column, the row version neither.
@@ -1258,15 +1264,17 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
      * rows go by the cascade) and the pending one inserted with its fee rows by {@code persist}, its row version one
      * above the deleted row's (0 for none), then flushed and detached; with no pending publication (E06S7-D11) none is
      * written. A resume and a reinstatement write it the same way. The time given, the command's, is the row's last public
-     * change (listing-detail E07-S4 spec E07S4-D7). Nothing else writes the public data of the two tables.
+     * change (listing-detail E07-S4 spec E07S4-D7). Nothing else writes the public data of the publication and its fees;
+     * an image row is also inserted when its copy goes live and deleted when the copy starts to be removed
+     * (listing-publish E06-S14 spec 5.3, 5.4).
      */
     private void writePublication(Listing listing, Instant publicChangedAt) {
         if (!listing.publicationWriteDue()) {
             return;
         }
-        List<?> deleted = entityManager.createNativeQuery(DELETE_PUBLICATION).setParameter(1, listing.id())
-                .getResultList();
-        long rowVersion = deleted.isEmpty() ? 0L : ((Number) deleted.getFirst()).longValue() + 1;
+        List<Object[]> deleted = resultRows(entityManager.createNativeQuery(DELETE_PUBLICATION)
+                .setParameter(1, listing.id()).getResultList());
+        long rowVersion = deleted.isEmpty() ? 0L : longOf(deleted.getFirst()[0]) + 1;
         Optional<ListingPublication> pending = listing.pendingPublication();
         if (pending.isEmpty()) {
             return;
@@ -1278,6 +1286,25 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
         entityManager.flush();
         entityManager.detach(row);
         feeRows.forEach(entityManager::detach);
+        if (!deleted.isEmpty() && deleted.getFirst()[1] != null) {
+            linkImagesAgain(listing, List.of(((String) deleted.getFirst()[1]).split(" ")));
+        }
+    }
+
+    /**
+     * listing-publish E06-S14 spec 5.5: the copies the replaced row showed stay public when they are still live and their
+     * photo is in the new live revision and not marked, with the place, the cover and the caption of that revision. The
+     * others leave the public answer here; their removal follows the put live's event.
+     */
+    private void linkImagesAgain(Listing listing, List<String> imageIds) {
+        ListingRevision live = listing.revisions().stream()
+                .filter(revision -> revision.status() == RevisionStatus.LIVE).findFirst()
+                .orElseThrow(() -> new IllegalStateException("a publication shows a live revision"));
+        entityManager.createNativeQuery(ListingPhotoCopySql.LINK_IMAGES)
+                .setParameter("listingId", listing.id())
+                .setParameter("revisionNo", live.revisionNo())
+                .setParameter("imageIds", imageIds)
+                .executeUpdate();
     }
 
     /**
