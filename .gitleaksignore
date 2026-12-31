@@ -58,3 +58,7 @@ beb8147a2b3f1134d852773e8ba18ee5d63c8390:modules/auth-service/src/test/java/vn/s
 # not a secret; generic-api-key reads MDC_KEY as its keyword (checked in the hub session under DEL-10).
 ff9d77dfddc13e2a775ca43cf3a34b0bedb211a9:app/src/test/java/vn/sunvibe/outbox/OutboxWorkerPostgresTest.java:generic-api-key:72
 b3544704fc6a40766b1223f8803ef71270d57174:app/src/test/java/vn/sunvibe/outbox/EventOutboxAdapterPostgresTest.java:generic-api-key:79
+
+# E06-S14-photo-public-copies (Autoflow, 2026-12-31): a fixed made-up value of a settings test beside hosts under .invalid,
+# not a secret; generic-api-key reads the name of the setting as its keyword (checked in the hub session under DEL-10).
+bccf388cbcd89549246f31acd777a9566e91433b:modules/listing-service/src/test/java/vn/sunvibe/listing/core/infrastructure/config/ListingPublicPhotoConfigTest.java:generic-api-key:311
