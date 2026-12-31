@@ -147,13 +147,18 @@ final class PhotoCopyWorld {
 
     /** The listing stored in the state, with its live revision and the public data of that revision. */
     void state(ListingState state) {
+        Listing listing = listing(LISTING, state);
+        listings.replace(listing);
+        listings.putPublication(ListingPublication.of(listing, listing.revisions().getFirst()).orElseThrow());
+    }
+
+    /** A listing in the state, with a live revision. */
+    static Listing listing(String listingId, ListingState state) {
         ListingRevision live = ListingRevision.load("R1", 1, RevisionStatus.LIVE, "S1", RevisionFixtures.CREATED,
                 RevisionFixtures.CREATED, RevisionFixtures.completeContent(), RevisionFixtures.inEffectTerms(),
                 RevisionFixtures.unitSnapshot(), RevisionFixtures.CREATED, "S1", null, RevisionFixtures.NOW, null, true);
-        Listing listing = Listing.load(LISTING, CODE, UNIT, TransactionType.LONG_TERM_RENT, AGREEMENT, state, "S1",
+        return Listing.load(listingId, CODE, UNIT, TransactionType.LONG_TERM_RENT, AGREEMENT, state, "S1",
                 RevisionFixtures.CREATED, RevisionFixtures.CREATED, 7L, List.of(live));
-        listings.replace(listing);
-        listings.putPublication(ListingPublication.of(listing, live).orElseThrow());
     }
 
     void withoutPublication() {

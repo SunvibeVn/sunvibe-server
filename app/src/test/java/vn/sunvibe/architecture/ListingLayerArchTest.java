@@ -267,8 +267,8 @@ class ListingLayerArchTest {
 	}
 
 	/**
-	 * listing-publish E06-S14 spec 5.1: the copies, their due work and the signal have no user, so each use case is used only
-	 * by what triggers it and by its service; no controller makes a photo public or takes one away.
+	 * listing-publish E06-S14 spec 5.1: the copies, their due work, the signal and the sweep have no user, so each use case is
+	 * used only by what triggers it and by its service; no controller makes a photo public or takes one away.
 	 */
 	@Test
 	void photoCopyUseCases_dependedOnOnlyByTheirCallers() {
@@ -285,7 +285,10 @@ class ListingLayerArchTest {
 						ROOT + ".application.service.ListingPhotoCopySignalService"),
 				() -> usedOnlyBy(all, useCases + "ListingPhotoRemovalUseCase",
 						"vn.sunvibe.integration.ListingPhotoRemovalAdapter",
-						ROOT + ".application.service.ListingPhotoRemovalService"));
+						ROOT + ".application.service.ListingPhotoRemovalService"),
+				() -> usedOnlyBy(all, useCases + "ListingPublicPhotoSweepUseCase",
+						ROOT + ".infrastructure.scheduling.ListingPublicPhotoSweepJob",
+						ROOT + ".application.service.ListingPublicPhotoSweepService"));
 	}
 
 	/**
