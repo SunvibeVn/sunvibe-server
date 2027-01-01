@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -168,14 +169,20 @@ class AgreementPaperRecordConcurrencyPostgresTest extends IntakeApiTestBase {
 		body.put("leadId", leadId);
 		body.put("unitId", unitId);
 		body.put("transactionType", "LONG_TERM_RENT");
-		body.put("startDate", "2027-01-01");
-		body.put("endDate", "2027-12-31");
+		// a start still ahead in Vietnam, so an activation stays ACTIVATED (brokerage-agreement BR-6)
+		LocalDate start = today().plusDays(60);
+		String startDate = start.toString();
+		String endDate = start.plusMonths(12).minusDays(1).toString();
+		body.put("startDate", startDate);
+		body.put("endDate", endDate);
 		Result answer = api.post(sale, AGREEMENTS, body);
 		assertEquals(201, answer.status(), answer.rawBody());
 		String id = answer.body().path("agreementId").asString();
 		created.add(id);
-		Result saved = api.put(sale, AGREEMENTS + "/" + id + "/draft",
-				AgreementFeePolicyApiPostgresTest.complete(rowVersion(id)));
+		Map<String, Object> draft = AgreementFeePolicyApiPostgresTest.complete(rowVersion(id));
+		draft.put("startDate", startDate);
+		draft.put("endDate", endDate);
+		Result saved = api.put(sale, AGREEMENTS + "/" + id + "/draft", draft);
 		assertEquals(204, saved.status(), saved.rawBody());
 		Result sent = api.post(sale, AGREEMENTS + "/" + id + "/draft/submission",
 				Map.of("expectedDataVersion", rowVersion(id)));

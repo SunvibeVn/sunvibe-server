@@ -15,6 +15,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -79,8 +80,9 @@ class AgreementPaperPersistencePostgresTest {
 	private static final String ACTIVATION_CHECK = "ck_brokerage_agreement_versions_activation";
 	private static final String PAPER_INDEX = "idx_brokerage_agreement_versions_recorded_paper_at";
 	private static final String CHECK_VIOLATION = "23514";
-	private static final AgreementPeriod PERIOD =
-			new AgreementPeriod(LocalDate.parse("2027-01-01"), LocalDate.parse("2027-12-31"));
+	/** A start still ahead in Vietnam, so an activation stays ACTIVATED (brokerage-agreement BR-6). */
+	private static final LocalDate START = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(60);
+	private static final AgreementPeriod PERIOD = new AgreementPeriod(START, START.plusMonths(12).minusDays(1));
 	private static final List<String> PAPER_DOCUMENT = List.of("paper_document_type = 'CONTRACT'",
 			"paper_document_number = 'HDMG-1'", "paper_signed_on = DATE '2026-12-09'",
 			"paper_owner_signatory_name = 'Owner A'", "paper_sunvibe_signatory_name = 'Staff B'",
