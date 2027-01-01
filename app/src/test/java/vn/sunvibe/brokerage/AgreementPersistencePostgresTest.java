@@ -11,6 +11,7 @@ import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -83,8 +84,9 @@ class AgreementPersistencePostgresTest {
 
 	private static final String UNFINISHED_INDEX = "uq_brokerage_agreements_unfinished_unit";
 	private static final String PENDING_INDEX = "uq_brokerage_agreement_versions_pending";
-	private static final AgreementPeriod PERIOD =
-			new AgreementPeriod(LocalDate.parse("2027-01-01"), LocalDate.parse("2027-12-31"));
+	/** A start still ahead in Vietnam, so an activation stays ACTIVATED (brokerage-agreement BR-6). */
+	private static final LocalDate START = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(60);
+	private static final AgreementPeriod PERIOD = new AgreementPeriod(START, START.plusMonths(12).minusDays(1));
 
 	@Autowired
 	private AgreementDomainRepository agreements;
